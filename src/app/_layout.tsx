@@ -6,22 +6,39 @@ import {
   syncSuttaReminders,
 } from "@/services/DataService";
 import { initGlobalErrorHandler } from "@/services/LoggerService";
+import { isSyncInProgress } from "@/services/SyncService";
+import { loadUposathaSettings, syncUposathaReminders } from "@/services/UposathaService";
 import { ThemeProvider, useTheme } from "@/theme";
 import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as Updates from "expo-updates";
 import * as Notifications from "expo-notifications";
+import * as Sentry from "@sentry/react-native";
 import { useEffect, useState } from "react";
 import { Alert, Animated, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export { CustomErrorBoundary as ErrorBoundary } from "@/components";
 
+Sentry.init({
+  dsn:
+    process.env.EXPO_PUBLIC_SENTRY_DSN ??
+    "https://7dc5e7bacc3f52b2e2d8b24af66b3556@o4511019442700288.ingest.de.sentry.io/4512513008533584",
+  integrations: [
+    Sentry.mobileReplayIntegration(),
+    Sentry.feedbackIntegration(),
+  ],
+  tracesSampleRate: __DEV__ ? 1.0 : 0.1,
+  profilesSampleRate: __DEV__ ? 1.0 : 0.1,
+  enableLogs: true,
+  replaysSessionSampleRate: 0.1,
+  replaysOnErrorSampleRate: 1.0,
+});
+
 initGlobalErrorHandler();
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowAlert: true,
     shouldShowBanner: true,
     shouldShowList: true,
     shouldPlaySound: true,
@@ -212,13 +229,14 @@ function RootNavigator() {
         // Wait a bit for the app to settle
         await new Promise(resolve => setTimeout(resolve, 3000));
         
-        if (await isDataReady()) {
+        if (!isSyncInProgress() && await isDataReady()) {
           console.log("[Background] Starting FTS indexing...");
           await buildFullTextIndex();
           console.log("[Background] FTS indexing complete.");
 
           console.log("[Background] Synchronizing sutta reminders...");
           await syncSuttaReminders();
+          await syncUposathaReminders(await loadUposathaSettings());
         }
       } catch (error) {
         console.error("[Background] Task failed:", error);
@@ -269,6 +287,30 @@ function RootNavigator() {
           }}
         />
         <Stack.Screen
+          name="(content)/uposatha"
+          options={{
+            presentation: "modal",
+            headerShown: true,
+            title: "Uposatha & Precepts",
+          }}
+        />
+        <Stack.Screen
+          name="(content)/chanting"
+          options={{
+            presentation: "modal",
+            headerShown: true,
+            title: "Chanting & Paritta",
+          }}
+        />
+        <Stack.Screen
+          name="(content)/dhamma"
+          options={{
+            presentation: "modal",
+            headerShown: true,
+            title: "Dhamma & Practice",
+          }}
+        />
+        <Stack.Screen
           name="(content)/menu/[id]"
           options={{
             presentation: "modal",
@@ -289,13 +331,15 @@ function RootNavigator() {
   );
 }
 
-export default function RootLayout() {
+function RootLayout() {
   return (
     <ThemeProvider>
       <RootNavigator />
     </ThemeProvider>
   );
 }
+
+export default Sentry.wrap(RootLayout);
 
 const styles = StyleSheet.create({
   progressContainer: {

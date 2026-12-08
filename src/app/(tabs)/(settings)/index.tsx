@@ -8,12 +8,22 @@ import {
   syncSuttaReminders
 } from "@/services/DataService";
 import { getLogFilePath, readLogs } from "@/services/LoggerService";
+import {
+  exportBackupToPickedDirectory,
+  restoreBackupFromPickedFile,
+  shareBackupJson,
+} from "@/services/BackupService";
+import {
+  loadMindfulnessBellSettings,
+  saveMindfulnessBellSettings,
+  type MindfulnessBellSettings,
+} from "@/services/MindfulnessBellService";
 import { radius, spacing, useTheme, type ThemeMode } from "@/theme";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import React, { useState } from "react";
 import {
   Alert,
@@ -43,6 +53,22 @@ export default function SettingsScreen() {
 
   // Reminder States
   const [reminderEnabled, setReminderEnabled] = useState(false);
+
+  // Mindfulness Bell States
+  const [bellSettings, setBellSettings] = useState<MindfulnessBellSettings>({
+    enabled: false,
+    intervalHours: 2,
+    startHour: 8,
+    endHour: 20,
+  });
+  const [showBellModal, setShowBellModal] = useState(false);
+  const [tempBellSettings, setTempBellSettings] = useState<MindfulnessBellSettings>({
+    enabled: false,
+    intervalHours: 2,
+    startHour: 8,
+    endHour: 20,
+  });
+  const [isBackingUp, setIsBackingUp] = useState(false);
   const [reminderHour, setReminderHour] = useState(9);
   const [reminderMinute, setReminderMinute] = useState(0);
   const [reminderFrequency, setReminderFrequency] = useState<"once" | "daily" | "weekly">("daily");
@@ -62,17 +88,7 @@ export default function SettingsScreen() {
   const buildNumber = Constants.expoConfig?.android?.versionCode || 1;
 
   const updateSavedSettings = (fields: any) => {
-    const nextFields = {
-      displayMode,
-      showSegments,
-      showComments,
-      fontSize,
-      reminderEnabled,
-      reminderHour,
-      reminderMinute,
-      reminderFrequency,
-      ...fields,
-    };
+    const nextFields = { ...fields };
     // Keep showPali updated for backward compatibility
     if (nextFields.displayMode !== undefined) {
       nextFields.showPali = nextFields.displayMode === "bilingual" || nextFields.displayMode === "pli";
@@ -169,23 +185,11 @@ export default function SettingsScreen() {
     }
   };
 
-  React.useEffect(() => {
-    const removeListener = addIndexListener((processed, total) => {
-      if (total > 0) {
-        setProgress(processed / total);
-        if (processed < total) {
-          setIsIndexing(true);
-          setStatus(`Indexed ${processed} of ${total} suttas`);
-        } else {
-          setIsIndexing(false);
-          setStatus("Indexing Complete");
-        }
-      }
-    });
-
-    // Load initial reader settings
-    loadSettings().then((saved) => {
-      if (saved) {
+  useFocusEffect(
+    React.useCallback(() => {
+      let isMounted = true;
+      loadSettings().then((saved) => {
+        if (!isMounted || !saved) return;
         if (saved.displayMode !== undefined) {
           setDisplayMode(saved.displayMode);
         } else if (saved.showPali !== undefined) {
@@ -200,11 +204,107 @@ export default function SettingsScreen() {
         if (saved.reminderHour !== undefined) setReminderHour(saved.reminderHour);
         if (saved.reminderMinute !== undefined) setReminderMinute(saved.reminderMinute);
         if (saved.reminderFrequency !== undefined) setReminderFrequency(saved.reminderFrequency);
+      });
+      return () => {
+        isMounted = false;
+      };
+    }, [])
+  );
+
+  React.useEffect(() => {
+    const removeListener = addIndexListener((processed, total) => {
+      if (total > 0) {
+        setProgress(processed / total);
+        if (processed < total) {
+          setIsIndexing(true);
+          setStatus(`Indexed ${processed} of ${total} suttas`);
+        } else {
+          setIsIndexing(false);
+          setStatus("Indexing Complete");
+        }
       }
     });
 
     return () => removeListener();
   }, []);
+
+  React.useEffect(() => {
+    let isMounted = true;
+    loadMindfulnessBellSettings().then((loaded) => {
+      if (isMounted) setBellSettings(loaded);
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const handleSaveBellSettings = async () => {
+    setBellSettings(tempBellSettings);
+    setShowBellModal(false);
+    const ok = await saveMindfulnessBellSettings(tempBellSettings);
+    if (!ok && tempBellSettings.enabled) {
+      Alert.alert("Permission Required", "Enable notifications to receive Mindfulness Bell chimes.");
+    }
+  };
+
+  const handleExportToFolder = async () => {
+    if (isBackingUp) return;
+    setIsBackingUp(true);
+    try {
+      const result = await exportBackupToPickedDirectory();
+      if (result) {
+        Alert.alert(
+          "Backup Saved",
+          `Exported ${result.fileCount} data files to ${result.fileName}.`
+        );
+      }
+    } catch (e: any) {
+      Alert.alert("Export Failed", e?.message || "Could not export backup to the selected folder.");
+    } finally {
+      setIsBackingUp(false);
+    }
+  };
+
+  const handleShareBackup = async () => {
+    if (isBackingUp) return;
+    setIsBackingUp(true);
+    try {
+      await shareBackupJson();
+    } catch (e: any) {
+      Alert.alert("Share Failed", e?.message || "Could not share backup file.");
+    } finally {
+      setIsBackingUp(false);
+    }
+  };
+
+  const handleRestoreBackup = async () => {
+    if (isBackingUp) return;
+    setIsBackingUp(true);
+    try {
+      const result = await restoreBackupFromPickedFile();
+      if (result) {
+        const [restoredBell, restoredReader] = await Promise.all([
+          loadMindfulnessBellSettings(),
+          loadSettings(),
+        ]);
+        setBellSettings(restoredBell);
+        if (restoredReader) {
+          if (restoredReader.displayMode) setDisplayMode(restoredReader.displayMode);
+          if (restoredReader.showSegments !== undefined) setShowSegments(restoredReader.showSegments);
+          if (restoredReader.showComments !== undefined) setShowComments(restoredReader.showComments);
+          if (restoredReader.fontSize) setFontSize(restoredReader.fontSize);
+        }
+        Alert.alert(
+          "Backup Restored",
+          `Restored ${result.restoredCount} data files (exported ${result.exportedAt.slice(0, 10)}).`
+        );
+      }
+    } catch (e: any) {
+      Alert.alert("Restore Failed", e?.message || "Could not restore backup from the selected file.");
+    } finally {
+      setIsBackingUp(false);
+    }
+  };
 
   const toggleTheme = () => {
     const next: Record<ThemeMode, ThemeMode> = {
@@ -385,6 +485,45 @@ export default function SettingsScreen() {
             setShowReminderModal(true);
           },
         })}
+        {renderSettingRow({
+          icon: "notifications-outline",
+          label: "Mindfulness Bell",
+          value: bellSettings.enabled
+            ? `Every ${bellSettings.intervalHours}h (${bellSettings.startHour}:00–${bellSettings.endHour}:00)`
+            : "Disabled",
+          onPress: () => {
+            setTempBellSettings(bellSettings);
+            setShowBellModal(true);
+          },
+        })}
+      </View>
+
+      <SectionHeader
+        title="Backup & Restore"
+        subtitle="Save or restore bookmarks, notes, highlights & practice logs"
+      />
+      <View style={styles.section}>
+        {renderSettingRow({
+          icon: "folder-outline",
+          label: "Export Backup to Folder",
+          value: "SD Card / Drive / Local",
+          disabled: isBackingUp,
+          onPress: handleExportToFolder,
+        })}
+        {renderSettingRow({
+          icon: "share-outline",
+          label: "Share Backup File",
+          value: "JSON",
+          disabled: isBackingUp,
+          onPress: handleShareBackup,
+        })}
+        {renderSettingRow({
+          icon: "cloud-download-outline",
+          label: "Restore from Backup File",
+          value: "Pick .json",
+          disabled: isBackingUp,
+          onPress: handleRestoreBackup,
+        })}
       </View>
 
       <SectionHeader title="About" />
@@ -550,6 +689,91 @@ export default function SettingsScreen() {
               >
                 <Text style={[styles.modalBtnText, { color: colors.textInverse }]}>
                   Save Settings
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Mindfulness Bell Config Modal */}
+      <Modal
+        visible={showBellModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowBellModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
+              Mindfulness Bell
+            </Text>
+
+            <View style={styles.modalSettingRow}>
+              <Text style={[styles.modalSettingLabel, { color: colors.textPrimary }]}>
+                Enable Interval Chime
+              </Text>
+              <Switch
+                value={tempBellSettings.enabled}
+                onValueChange={(val) =>
+                  setTempBellSettings((prev) => ({ ...prev, enabled: val }))
+                }
+                trackColor={{ false: colors.divider, true: colors.primary + "60" }}
+                thumbColor={tempBellSettings.enabled ? colors.primary : colors.textTertiary}
+              />
+            </View>
+
+            <Text style={[styles.modalSettingLabel, { color: colors.textSecondary, alignSelf: "flex-start", marginBottom: spacing.sm }]}>
+              Interval
+            </Text>
+            <View style={{ flexDirection: "row", gap: spacing.sm, width: "100%", marginBottom: spacing.lg }}>
+              {([1, 2, 3] as const).map((hrs) => {
+                const active = tempBellSettings.intervalHours === hrs;
+                return (
+                  <Pressable
+                    key={hrs}
+                    onPress={() =>
+                      setTempBellSettings((prev) => ({ ...prev, intervalHours: hrs }))
+                    }
+                    style={[
+                      styles.modalBtn,
+                      {
+                        backgroundColor: active ? colors.primary : colors.surfaceVariant,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.modalBtnText,
+                        { color: active ? colors.textInverse : colors.textPrimary },
+                      ]}
+                    >
+                      Every {hrs}h
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: spacing.lg, textAlign: "center" }}>
+              Active daily between {tempBellSettings.startHour}:00 and {tempBellSettings.endHour}:00
+            </Text>
+
+            <View style={{ flexDirection: "row", gap: spacing.md, width: "100%" }}>
+              <Pressable
+                style={[styles.modalBtn, { backgroundColor: colors.surfaceVariant }]}
+                onPress={() => setShowBellModal(false)}
+              >
+                <Text style={[styles.modalBtnText, { color: colors.textPrimary }]}>
+                  Cancel
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[styles.modalBtn, { backgroundColor: colors.primary }]}
+                onPress={handleSaveBellSettings}
+              >
+                <Text style={[styles.modalBtnText, { color: colors.textInverse }]}>
+                  Save Bell
                 </Text>
               </Pressable>
             </View>

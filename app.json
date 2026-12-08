@@ -26,18 +26,35 @@
         {
           "backgroundColor": "#FFFFFF",
           "image": "./assets/images/splash-icon.png",
-          "resizeMode": "cover",
+          "resizeMode": "contain",
           "dark": {
             "image": "./assets/images/splash-icon.png",
             "backgroundColor": "#000000"
           },
-          "imageWidth": 200
+          "imageWidth": 210
         }
       ],
       "expo-sqlite",
       "expo-font",
-      "expo-image",
-      "expo-web-browser"
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "extraProguardRules": "-keep class com.swmansion.reanimated.** { *; }\n-keep class com.swmansion.worklets.** { *; }\n-keep class com.facebook.react.turbomodule.** { *; }\n-keep class com.facebook.jni.** { *; }\n-keep class com.facebook.hermes.** { *; }\n-keep class expo.modules.** { *; }\n-keep class com.rnziparchive.** { *; }\n-dontwarn net.lingala.zip4j.**\n-keepattributes LineNumberTable,SourceFile\n-renamesourcefileattribute SourceFile"
+          }
+        }
+      ],
+      [
+        "@sentry/react-native/expo",
+        {
+          "url": "https://sentry.io/",
+          "note": "Use SENTRY_AUTH_TOKEN env to authenticate with Sentry.",
+          "project": "saddhamma",
+          "organization": "dipantan"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

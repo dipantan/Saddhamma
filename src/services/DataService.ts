@@ -158,33 +158,86 @@ let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
 export async function closeDb(): Promise<void> {
   const globalAny = globalThis as any;
-  if (dbPromise) {
+  const pendingPromise = dbPromise;
+  const globalInstance: SQLite.SQLiteDatabase | null = globalAny.__dbInstance ?? null;
+
+  dbPromise = null;
+  globalAny.__dbInstance = null;
+
+  let db: SQLite.SQLiteDatabase | null = null;
+  if (pendingPromise) {
     try {
-      const db = await dbPromise;
-      await db.closeAsync();
+      db = await pendingPromise;
     } catch (e) {
-      console.warn("[DB] Error closing dbPromise:", e);
+      console.warn("[DB] Error awaiting dbPromise during close:", e);
     }
-    dbPromise = null;
   }
-  if (globalAny.__dbInstance) {
+
+  const targetDb = db ?? globalInstance;
+  if (targetDb) {
     try {
-      await globalAny.__dbInstance.closeAsync();
+      try {
+        await targetDb.execAsync("PRAGMA wal_checkpoint(TRUNCATE);");
+      } catch {
+        // Ignore checkpoint errors if database is not in WAL mode or already closing
+      }
+      await targetDb.closeAsync();
+    } catch (e) {
+      console.warn("[DB] Error closing database connection, retrying:", e);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      try {
+        await targetDb.closeAsync();
+      } catch (retryErr) {
+        console.warn("[DB] Retry closeAsync failed:", retryErr);
+      }
+    }
+  }
+
+  if (globalInstance && globalInstance !== db) {
+    try {
+      await globalInstance.closeAsync();
     } catch (e) {
       console.warn("[DB] Error closing global __dbInstance:", e);
     }
-    globalAny.__dbInstance = null;
   }
+
   console.log("[DB] Closed database connection.");
+}
+
+export function getSqliteDirUri(): string {
+  const rawDir = SQLite.defaultDatabaseDirectory;
+  if (!rawDir) {
+    return `${Paths.document.uri}SQLite/`;
+  }
+  const withScheme = rawDir.startsWith("file://") ? rawDir : `file://${rawDir}`;
+  return withScheme.endsWith("/") ? withScheme : `${withScheme}/`;
 }
 
 export async function isDataReady(): Promise<boolean> {
   try {
+    const dbFile = new ExpoFile(`${getSqliteDirUri()}${DB_NAME}`);
+    if (!(await dbFile.exists)) {
+      return false;
+    }
+
     const database = await getDb();
-    const result = await database.getFirstAsync<{ count: number }>(
+    const indexResult = await database.getFirstAsync<{ count: number }>(
       "SELECT count(*) as count FROM sutta_index"
     );
-    return (result?.count || 0) > 0;
+    if ((indexResult?.count || 0) === 0) {
+      return false;
+    }
+
+    // Ensure menus & content are available (either in SQLite or legacy extracted files)
+    const menusResult = await database.getFirstAsync<{ count: number }>(
+      "SELECT count(*) as count FROM menus"
+    );
+    if ((menusResult?.count || 0) > 0) {
+      return true;
+    }
+
+    const legacyMenusDir = new Directory(`${DATA_DIR}menus/`);
+    return await legacyMenusDir.exists;
   } catch (error) {
     console.error("isDataReady DB check failed:", error);
     return false;
@@ -217,9 +270,9 @@ export async function getDb(): Promise<SQLite.SQLiteDatabase> {
   }
 
   dbPromise = (async () => {
+    let instance: SQLite.SQLiteDatabase | null = null;
     try {
-      const instance = await SQLite.openDatabaseAsync(DB_NAME);
-      globalAny.__dbInstance = instance; // Store instance globally to clean up on reload
+      instance = await SQLite.openDatabaseAsync(DB_NAME);
 
       // Migration logic: Check if sutta_index exists and has the 'data' column
       const tableInfo = await instance.getAllAsync<any>(
@@ -248,7 +301,7 @@ export async function getDb(): Promise<SQLite.SQLiteDatabase> {
           console.log("Old FTS schema detected. Rebuilding with new 7-column schema...");
           needsFtsRebuild = true;
         }
-      } catch (e) {
+      } catch {
         // FTS table doesn't exist yet, that's fine
         needsFtsRebuild = true;
       }
@@ -272,6 +325,8 @@ export async function getDb(): Promise<SQLite.SQLiteDatabase> {
           root_name TEXT,
           acronym TEXT,
           blurb TEXT
+        );
+
         CREATE TABLE IF NOT EXISTS menus (
           id TEXT PRIMARY KEY,
           data TEXT NOT NULL
@@ -300,9 +355,16 @@ export async function getDb(): Promise<SQLite.SQLiteDatabase> {
         );
       `);
 
+      globalAny.__dbInstance = instance; // Store instance globally to clean up on reload
       return instance;
     } catch (error) {
       dbPromise = null; // Reset on error
+      if (instance) {
+        try {
+          await instance.closeAsync();
+        } catch {}
+      }
+      globalAny.__dbInstance = null;
       throw error;
     }
   })();
@@ -707,36 +769,55 @@ export async function buildFullTextIndex(
 }
 
 /**
- * Finds a leaf node in the stored menu JSON files under DATA_DIR/menus/.
+ * Finds a leaf node in the stored SQLite menus table or fallback menu JSON files.
  */
 export async function findLeafNodeInMenus(uid: string): Promise<any | null> {
+  const lowerUid = uid.toLowerCase();
+  const walk = (node: any): any | null => {
+    if (!node || typeof node !== "object") return null;
+
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        const found = walk(child);
+        if (found) return found;
+      }
+      return null;
+    }
+
+    if (node.uid && node.uid.toLowerCase() === lowerUid && (node.node_type === "leaf" || node.type === "text")) {
+      return node;
+    }
+
+    if (node.children) {
+      return walk(node.children);
+    }
+
+    return null;
+  };
+
+  try {
+    const database = await getDb();
+    const candidates = await database.getAllAsync<{ data: string }>(
+      "SELECT data FROM menus WHERE data LIKE ? LIMIT 25",
+      [`%${lowerUid}%`]
+    );
+    for (const row of candidates) {
+      try {
+        const found = walk(JSON.parse(row.data));
+        if (found) return found;
+      } catch {
+        // Ignore individual JSON parse errors
+      }
+    }
+  } catch {
+    // Proceed to file fallback
+  }
+
   const menusDir = new Directory(`${DATA_DIR}menus/`);
   if (!(await menusDir.exists)) return null;
 
   try {
     const files = await menusDir.list();
-    
-    const walk = (node: any): any | null => {
-      if (!node || typeof node !== "object") return null;
-
-      if (Array.isArray(node)) {
-        for (const child of node) {
-          const found = walk(child);
-          if (found) return found;
-        }
-        return null;
-      }
-
-      if (node.uid && node.uid.toLowerCase() === uid.toLowerCase() && (node.node_type === "leaf" || node.type === "text")) {
-        return node;
-      }
-
-      if (node.children) {
-        return walk(node.children);
-      }
-
-      return null;
-    };
 
     for (const file of files) {
       if (file instanceof ExpoFile && file.name.endsWith(".json")) {
@@ -745,7 +826,7 @@ export async function findLeafNodeInMenus(uid: string): Promise<any | null> {
           const data = JSON.parse(content);
           const found = walk(data);
           if (found) return found;
-        } catch (e) {
+        } catch {
           // Ignore parsing errors for individual files
         }
       }
@@ -764,6 +845,9 @@ export function stripHtml(html: string): string {
   return html.replace(/<[^>]*>?/gm, "");
 }
 
+const isChineseUid = (lowerUid: string): boolean =>
+  /^(t\d|da\d|da-ot|ma\d|ma-ot|sa\d|sa-|ea\d|ea-)/.test(lowerUid);
+
 export async function getSuttaContent(
   uid: string,
   author: string = "sujato",
@@ -771,43 +855,67 @@ export async function getSuttaContent(
   const lowerUid = uid.toLowerCase();
   const database = await getDb();
 
+  let cachedNonPaliRow: any = null;
+
   // 1. First check pre-indexed SQLite sutta_content table
   try {
     let contentRow = await database.getFirstAsync<any>(
-      "SELECT * FROM sutta_content WHERE uid = ? AND (author_uid = ? OR author_uid = 'sujato') LIMIT 1",
-      [uid, author]
+      `SELECT * FROM sutta_content
+       WHERE (uid = ? OR uid = ?) AND (author_uid = ? OR author_uid = 'sujato')
+       ORDER BY CASE WHEN author_uid = ? THEN 0 WHEN author_uid = 'sujato' THEN 1 ELSE 2 END
+       LIMIT 1`,
+      [uid, lowerUid, author, author]
     );
     if (!contentRow) {
       contentRow = await database.getFirstAsync<any>(
-        "SELECT * FROM sutta_content WHERE uid = ? LIMIT 1",
-        [uid]
+        `SELECT * FROM sutta_content
+         WHERE uid = ? OR uid = ?
+         ORDER BY CASE WHEN translation_text IS NOT NULL AND translation_text != '{}' THEN 0 ELSE 1 END
+         LIMIT 1`,
+        [uid, lowerUid]
       );
     }
     if (contentRow) {
       let parsedRoot: Record<string, string> = {};
       let parsedTrans: Record<string, string> = {};
       let parsedComment: Record<string, string> = {};
-      try { if (contentRow.root_text) parsedRoot = JSON.parse(contentRow.root_text); } catch (e) {}
-      try { if (contentRow.translation_text) parsedTrans = JSON.parse(contentRow.translation_text); } catch (e) {}
-      try { if (contentRow.comment_text) parsedComment = JSON.parse(contentRow.comment_text); } catch (e) {}
+      try { if (contentRow.root_text) parsedRoot = JSON.parse(contentRow.root_text); } catch {}
+      try { if (contentRow.translation_text) parsedTrans = JSON.parse(contentRow.translation_text); } catch {}
+      try { if (contentRow.comment_text) parsedComment = JSON.parse(contentRow.comment_text); } catch {}
 
-      return {
+      const resolvedRootLang =
+        contentRow.root_lang && contentRow.root_lang !== "pli"
+          ? contentRow.root_lang
+          : isChineseUid(lowerUid)
+            ? "lzh"
+            : lowerUid.startsWith("arv")
+              ? "san"
+              : "pli";
+
+      const cachedResult = {
         uid: contentRow.uid,
         root_text: parsedRoot,
         translation_text: parsedTrans,
         comment_text: parsedComment,
         html_text: contentRow.html_text || {},
         author_uid: contentRow.author_uid || author,
-        root_lang: contentRow.root_lang || "pli",
+        root_lang: resolvedRootLang,
       };
+
+      // If no translation is present locally, try online fallback for an English translation
+      if (Object.keys(parsedTrans).length === 0) {
+        cachedNonPaliRow = cachedResult;
+      } else {
+        return cachedResult;
+      }
     }
-  } catch (dbErr) {
+  } catch {
     // Table may not exist on older schema; fall back seamlessly
   }
 
   const result = await database.getFirstAsync<any>(
-    "SELECT data FROM sutta_index WHERE uid = ?",
-    [uid],
+    "SELECT data FROM sutta_index WHERE uid = ? OR uid = ?",
+    [uid, lowerUid],
   );
 
   let entry: any = null;
@@ -819,7 +927,7 @@ export async function getSuttaContent(
   if (entry && entry.online_cached) {
     let resolvedRootLang = entry.root_lang;
     if (!resolvedRootLang) {
-      if (lowerUid.startsWith("t") || lowerUid.startsWith("da") || lowerUid.startsWith("ma") || lowerUid.startsWith("sa") || lowerUid.startsWith("ea")) {
+      if (isChineseUid(lowerUid)) {
         resolvedRootLang = "lzh";
       } else if (lowerUid.startsWith("arv")) {
         resolvedRootLang = "san";
@@ -847,60 +955,76 @@ export async function getSuttaContent(
   const hasLocalTranslations = entry?.translations && Object.keys(entry.translations).length > 0;
   const hasLocalRoot = entry?.root;
 
-  if (!entry || (!hasLocalTranslations && !hasLocalRoot)) {
+  if (!entry || (!hasLocalTranslations && !hasLocalRoot) || cachedNonPaliRow) {
     try {
       console.log(`[Online Fallback] Fetching non-Pāli/missing sutta content online for ${uid}...`);
-      
+
+      const fetchJsonWithTimeout = async <T,>(url: string, timeoutMs: number): Promise<T | null> => {
+        try {
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            setTimeout(() => reject(new Error(`Request timed out after ${timeoutMs}ms`)), timeoutMs);
+          });
+          const res = await Promise.race([fetch(url), timeoutPromise]);
+          if (res && res.ok) {
+            return (await res.json()) as T;
+          }
+        } catch (err) {
+          console.warn(`[Online Fallback] Fetch failed for ${url}:`, err);
+        }
+        return null;
+      };
+
       const leafNode = await findLeafNodeInMenus(uid);
+      let translations: any[] = leafNode?.translations || [];
+
+      // If menu metadata doesn't have an English translation, query SuttaCentral's suttaplex endpoint
+      if (!translations.some((t: any) => t.lang === "en")) {
+        const suttaplexData = await fetchJsonWithTimeout<any>(
+          `https://suttacentral.net/api/suttaplex/${uid}`,
+          10000
+        );
+        const suttaplexNode = Array.isArray(suttaplexData) ? suttaplexData[0] : suttaplexData;
+        if (suttaplexNode?.translations && Array.isArray(suttaplexNode.translations)) {
+          translations = suttaplexNode.translations;
+        }
+      }
+
       let authorUid = author;
       let lang = "en";
+      let selectedTrans: any = null;
 
-      if (leafNode) {
-        const translations = leafNode.translations || [];
-        let selectedTrans = null;
+      if (author && author !== "sujato") {
+        selectedTrans = translations.find((t: any) => t.author_uid === author);
+      }
 
-        if (author && author !== "sujato") {
-          selectedTrans = translations.find((t: any) => t.author_uid === author);
-        }
+      if (!selectedTrans) {
+        // Prioritize segmented English translations first, then any English translation
+        selectedTrans =
+          translations.find((t: any) => t.lang === "en" && t.segmented) ||
+          translations.find((t: any) => t.lang === "en");
+      }
 
-        if (!selectedTrans) {
-          // Prioritize English translation
-          selectedTrans = translations.find((t: any) => t.lang === "en");
-        }
+      if (!selectedTrans && leafNode?.root_lang_iso) {
+        selectedTrans = translations.find((t: any) => t.lang === leafNode.root_lang_iso);
+      }
 
-        if (!selectedTrans && leafNode.root_lang_iso) {
-          // Fallback to the root language translation (e.g. lzh for taisho)
-          selectedTrans = translations.find((t: any) => t.lang === leafNode.root_lang_iso);
-        }
+      if (!selectedTrans && translations.length > 0) {
+        selectedTrans = translations[0];
+      }
 
-        if (!selectedTrans && translations.length > 0) {
-          // Just take the first available translation
-          selectedTrans = translations[0];
-        }
-
-        if (selectedTrans) {
-          authorUid = selectedTrans.author_uid;
-          lang = selectedTrans.lang;
-        } else {
-          if (leafNode.root_lang_iso) {
-            lang = leafNode.root_lang_iso;
-          }
-          if (!authorUid || authorUid === "sujato") {
-            if (lowerUid.startsWith("t") || lowerUid.startsWith("da") || lowerUid.startsWith("ma") || lowerUid.startsWith("sa") || lowerUid.startsWith("ea")) {
-              authorUid = "taisho";
-            } else {
-              authorUid = "common";
-            }
-          }
-        }
+      if (selectedTrans) {
+        authorUid = selectedTrans.author_uid;
+        lang = selectedTrans.lang;
       } else {
+        if (leafNode?.root_lang_iso) {
+          lang = leafNode.root_lang_iso;
+        }
         if (!authorUid || authorUid === "sujato") {
-          if (lowerUid.startsWith("t") || lowerUid.startsWith("da") || lowerUid.startsWith("ma") || lowerUid.startsWith("sa") || lowerUid.startsWith("ea")) {
+          if (isChineseUid(lowerUid)) {
             authorUid = "taisho";
             lang = "lzh";
           } else {
             authorUid = "common";
-            lang = "en";
           }
         }
       }
@@ -908,23 +1032,13 @@ export async function getSuttaContent(
       const siteLang = "en";
       const fetchUrl = `https://suttacentral.net/api/suttas/${uid}/${authorUid}?lang=${lang}&siteLanguage=${siteLang}`;
       console.log(`[Online Fallback] Fetching URL: ${fetchUrl}`);
-      
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
-      let response;
-      try {
-        response = await fetch(fetchUrl, { signal: controller.signal });
-      } finally {
-        clearTimeout(timeoutId);
-      }
-      
-      if (response && response.ok) {
-        const json = await response.json();
-        
-        // SuttaCentral API return structures for non-Pāli texts
+
+      const json = await fetchJsonWithTimeout<any>(fetchUrl, 15000);
+
+      if (json) {
         const rootObj = json.root_text;
         const transObj = json.translation;
-        
+
         const parseHtmlToParagraphs = (html: string) => {
           if (!html) return {};
           const regex = /<(p|h1|h2|h3|li)([^>]*)>([\s\S]*?)<\/\1>/gi;
@@ -947,42 +1061,56 @@ export async function getSuttaContent(
           return paragraphs;
         };
 
-        if (rootObj && rootObj.text) {
+        // Prefer segmented Bilara JSON when SuttaCentral returns it (e.g. Taisho English translations)
+        if (json.bilara_root_text && typeof json.bilara_root_text === "object" && Object.keys(json.bilara_root_text).length > 0) {
+          rootText = json.bilara_root_text;
+        } else if (rootObj && rootObj.text) {
           rootText = parseHtmlToParagraphs(rootObj.text);
         }
-        if (transObj && transObj.text) {
+
+        if (json.bilara_translated_text && typeof json.bilara_translated_text === "object" && Object.keys(json.bilara_translated_text).length > 0) {
+          translationText = json.bilara_translated_text;
+        } else if (transObj && transObj.text) {
           translationText = parseHtmlToParagraphs(transObj.text);
+        }
+
+        if (json.comments && typeof json.comments === "object") {
+          commentText = json.comments;
+        }
+
+        if (Object.keys(rootText).length === 0 && cachedNonPaliRow && Object.keys(cachedNonPaliRow.root_text || {}).length > 0) {
+          rootText = cachedNonPaliRow.root_text;
         }
 
         if (Object.keys(rootText).length > 0 || Object.keys(translationText).length > 0) {
           const finalAuthorUid = transObj?.author_uid || rootObj?.author_uid || authorUid;
-          const rootLang = leafNode?.root_lang_iso || rootObj?.lang || (lowerUid.startsWith("t") || lowerUid.startsWith("da") || lowerUid.startsWith("ma") || lowerUid.startsWith("sa") || lowerUid.startsWith("ea") ? "lzh" : "pli");
-          const cachedEntry = {
-            uid,
-            online_cached: true,
-            root_text: rootText,
-            translation_text: translationText,
-            comment_text: {},
-            html_text: {},
-            author_uid: finalAuthorUid,
-            root_lang: rootLang,
-          };
-
+          const rootLang = leafNode?.root_lang_iso || rootObj?.lang || (isChineseUid(lowerUid) ? "lzh" : "pli");
+          const allowRootScript = rootLang === "pli" || rootLang === "san" || rootLang === "en";
+          const finalRootText = allowRootScript ? rootText : {};
           try {
             await database.runAsync(
-              "INSERT OR REPLACE INTO sutta_index (uid, title, data) VALUES (?, ?, ?)",
-              [uid, transObj?.title || rootObj?.title || uid, JSON.stringify(cachedEntry)]
+              `INSERT OR REPLACE INTO sutta_content
+               (uid, author_uid, root_text, translation_text, comment_text, root_lang)
+               VALUES (?, ?, ?, ?, ?, ?)`,
+              [
+                uid,
+                finalAuthorUid,
+                JSON.stringify(finalRootText),
+                JSON.stringify(translationText),
+                JSON.stringify(commentText),
+                rootLang,
+              ]
             );
-            console.log(`[Online Fallback] Successfully cached ${uid} to database.`);
+            console.log(`[Online Fallback] Successfully cached ${uid} to sutta_content.`);
           } catch (dbErr) {
             console.error(`[Online Fallback] Failed to cache ${uid} to database:`, dbErr);
           }
 
           return {
             uid,
-            root_text: rootText,
+            root_text: finalRootText,
             translation_text: translationText,
-            comment_text: {},
+            comment_text: commentText,
             html_text: {},
             author_uid: finalAuthorUid,
             root_lang: rootLang,
@@ -991,6 +1119,9 @@ export async function getSuttaContent(
       }
     } catch (onlineErr) {
       console.error(`[Online Fallback] Failed to fetch sutta ${uid} online:`, onlineErr);
+    }
+    if (cachedNonPaliRow) {
+      return cachedNonPaliRow;
     }
   }
 
@@ -1267,9 +1398,35 @@ export async function getSuttaContent(
 export async function resolveSuttaTitle(uid: string): Promise<string | null> {
   try {
     const database = await getDb();
+    const lowerUid = uid.toLowerCase();
+
+    // Check sutta_content in SQLite first (for pre-indexed DB installs)
+    try {
+      const contentRow = await database.getFirstAsync<{ translation_text: string; root_text: string }>(
+        "SELECT translation_text, root_text FROM sutta_content WHERE uid = ? OR uid = ? LIMIT 1",
+        [uid, lowerUid]
+      );
+      if (contentRow) {
+        const extractTitle = (jsonStr?: string): string | null => {
+          if (!jsonStr) return null;
+          try {
+            const obj = JSON.parse(jsonStr);
+            const direct = obj[`${uid}:0.2`] || obj[`${lowerUid}:0.2`] || obj[`${uid}:0.1`] || obj[`${lowerUid}:0.1`];
+            if (direct) return String(direct).trim();
+            const fallbackKey = Object.keys(obj).find((k) => k.endsWith(":0.2"));
+            return fallbackKey ? String(obj[fallbackKey]).trim() : null;
+          } catch {
+            return null;
+          }
+        };
+        const sqlTitle = extractTitle(contentRow.translation_text) || extractTitle(contentRow.root_text);
+        if (sqlTitle) return sqlTitle;
+      }
+    } catch {}
+
     const result = await database.getFirstAsync<any>(
-      "SELECT data FROM sutta_index WHERE uid = ?",
-      [uid],
+      "SELECT data FROM sutta_index WHERE uid = ? OR uid = ?",
+      [uid, lowerUid],
     );
     if (!result) return null;
     const entry = JSON.parse(result.data);
@@ -1558,30 +1715,59 @@ export async function getRandomSuttas(
 }
 
 export async function getMenu(menuId: string): Promise<any | null> {
+  const lowerId = menuId.toLowerCase();
   try {
     const database = await getDb();
     const row = await database.getFirstAsync<{ data: string }>(
-      "SELECT data FROM menus WHERE id = ?",
-      [menuId]
+      "SELECT data FROM menus WHERE id = ? OR id = ? LIMIT 1",
+      [menuId, lowerId]
     );
     if (row && row.data) {
       return JSON.parse(row.data);
     }
-  } catch (e) {
+  } catch {
     // Proceed to file fallback
   }
 
-  const menuPath = `${DATA_DIR}menus/${menuId}.json`;
-  try {
-    const menuFile = new ExpoFile(menuPath);
-    if (!(await menuFile.exists)) return null;
-
-    const content = await menuFile.text();
-    return JSON.parse(content);
-  } catch (error) {
-    console.error(`Error reading menu ${menuId}:`, error);
-    return null;
+  for (const candidateId of [menuId, lowerId]) {
+    const menuPath = `${DATA_DIR}menus/${candidateId}.json`;
+    try {
+      const menuFile = new ExpoFile(menuPath);
+      if (await menuFile.exists) {
+        const content = await menuFile.text();
+        return JSON.parse(content);
+      }
+    } catch (error) {
+      console.error(`Error reading menu ${candidateId}:`, error);
+    }
   }
+  return null;
+}
+
+function filterAndSortRootCategories(data: any[]): any[] {
+  const orderMap: Record<string, number> = {
+    sutta: 1,
+    vinaya: 2,
+    abhidhamma: 3,
+  };
+
+  return data
+    .filter((item: any) =>
+      item &&
+      item.node_type === "root" &&
+      (
+        (Array.isArray(item.children) && item.children.length > 0) ||
+        item.yellow_brick_road === true ||
+        (item.yellow_brick_road_count && item.yellow_brick_road_count > 0)
+      )
+    )
+    .sort((a, b) => {
+      const keyA = (a.uid || a.id)?.toLowerCase() || "";
+      const keyB = (b.uid || b.id)?.toLowerCase() || "";
+      const orderA = orderMap[keyA] || 99;
+      const orderB = orderMap[keyB] || 99;
+      return orderA - orderB;
+    });
 }
 
 export async function getRootCategories(): Promise<any[]> {
@@ -1593,20 +1779,15 @@ export async function getRootCategories(): Promise<any[]> {
     if (row && row.data) {
       const data = JSON.parse(row.data);
       if (Array.isArray(data)) {
-        const orderMap: Record<string, number> = {
-          sutta: 1,
-          vinaya: 2,
-          abhidhamma: 3,
-        };
-        return data
-          .map((cat: any) => ({
-            ...cat,
-            order: orderMap[cat.id?.toLowerCase()] || 99,
-          }))
-          .sort((a, b) => a.order - b.order);
+        const filtered = filterAndSortRootCategories(data);
+        if (filtered.length > 0) {
+          return filtered;
+        }
       }
     }
-  } catch (e) {}
+  } catch {
+    // Proceed to file fallback
+  }
 
   try {
     const dataDir = new Directory(DATA_DIR);
@@ -1624,7 +1805,7 @@ export async function getRootCategories(): Promise<any[]> {
         try {
           const subItems = await item.list();
           allItems.push(...subItems);
-        } catch (e) {}
+        } catch {}
       }
     }
 
@@ -1646,26 +1827,7 @@ export async function getRootCategories(): Promise<any[]> {
     
     if (!Array.isArray(data)) return [];
 
-    const orderMap: Record<string, number> = {
-      sutta: 1,
-      vinaya: 2,
-      abhidhamma: 3
-    };
-
-    return data
-      .filter((item: any) => 
-        item.node_type === "root" && 
-        (
-          (item.children && item.children.length > 0) || 
-          item.yellow_brick_road === true ||
-          (item.yellow_brick_road_count && item.yellow_brick_road_count > 0)
-        )
-      )
-      .sort((a, b) => {
-        const orderA = orderMap[a.uid] || 99;
-        const orderB = orderMap[b.uid] || 99;
-        return orderA - orderB;
-      });
+    return filterAndSortRootCategories(data);
   } catch (error) {
     console.error("Error finding root categories:", error);
     return [];
@@ -2074,7 +2236,10 @@ export async function syncSuttaReminders(): Promise<void> {
       // Schedule for the next 4 weeks (e.g. on Sundays)
       console.log("[Notification] Scheduling 4 weeks of weekly suttas...");
       const nextSunday = new Date(today);
-      nextSunday.setDate(today.getDate() + (7 - today.getDay()) % 7);
+      // daysUntilSunday: 0 when today IS Sunday, so we always advance at least 1 week
+      // to avoid scheduling for a time that may already have passed today.
+      const daysUntilSunday = today.getDay() === 0 ? 7 : 7 - today.getDay();
+      nextSunday.setDate(today.getDate() + daysUntilSunday);
       nextSunday.setHours(reminderHour, reminderMinute, 0, 0);
       if (nextSunday.getTime() <= Date.now()) {
         nextSunday.setDate(nextSunday.getDate() + 7);

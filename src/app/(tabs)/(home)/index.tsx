@@ -150,7 +150,7 @@ export default function HomeScreen() {
           headerSearchBarOptions: {
             placeholder: "Search Suttas…",
             onSearchButtonPress: (e) =>
-              router.push(`/search?q=${e.nativeEvent.text}`),
+              router.push(`/search?q=${encodeURIComponent(e.nativeEvent.text)}`),
           },
         }}
       />
@@ -259,6 +259,77 @@ export default function HomeScreen() {
                 </Text>
               </Pressable>
             </View>
+
+            <View style={[styles.companionRow, { marginTop: spacing.sm }]}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.companionCard,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: colors.cardBorder,
+                    opacity: pressed ? 0.7 : 1,
+                  },
+                ]}
+                onPress={() => router.push("/(content)/uposatha" as any)}
+              >
+                <View style={[styles.companionIconBg, { backgroundColor: colors.primary + "15" }]}>
+                  <Ionicons name="moon-outline" size={20} color={colors.primary} />
+                </View>
+                <Text style={[styles.companionTitle, { color: colors.textPrimary }]}>
+                  Uposatha
+                </Text>
+                <Text style={[styles.companionSub, { color: colors.textSecondary }]}>
+                  Lunar Days & Precepts
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.companionCard,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: colors.cardBorder,
+                    opacity: pressed ? 0.7 : 1,
+                  },
+                ]}
+                onPress={() => router.push("/(content)/chanting" as any)}
+              >
+                <View style={[styles.companionIconBg, { backgroundColor: colors.accent + "15" }]}>
+                  <Ionicons name="musical-notes-outline" size={20} color={colors.accent} />
+                </View>
+                <Text style={[styles.companionTitle, { color: colors.textPrimary }]}>
+                  Chanting
+                </Text>
+                <Text style={[styles.companionSub, { color: colors.textSecondary }]}>
+                  Vandanā & Paritta
+                </Text>
+              </Pressable>
+            </View>
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.dhammaBannerCard,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorder,
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}
+              onPress={() => router.push("/(content)/dhamma" as any)}
+            >
+              <View style={[styles.companionIconBg, { backgroundColor: colors.primary + "15", marginBottom: 0 }]}>
+                <Ionicons name="compass-outline" size={20} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.companionTitle, { color: colors.textPrimary }]}>
+                  Dhamma, Contemplations & Pāli Glossary
+                </Text>
+                <Text style={[styles.companionSub, { color: colors.textSecondary }]}>
+                  Brahmavihāras, Five Reflections, Core Frameworks & Terms
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
+            </Pressable>
           </View>
         }
         contentContainerStyle={styles.listContent}
@@ -555,6 +626,17 @@ const styles = StyleSheet.create({
   readNowBtnText: {
     fontSize: 13,
     fontWeight: "700",
+  },
+  dhammaBannerCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginHorizontal: spacing.md,
+    marginTop: spacing.sm,
+    marginBottom: spacing.xs,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    gap: spacing.md,
   },
 });
 

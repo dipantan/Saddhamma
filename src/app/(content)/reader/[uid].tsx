@@ -167,18 +167,118 @@ export default function ReaderScreen() {
   const [isVoicesModalVisible, setIsVoicesModalVisible] = useState(false);
   const [isTtsSettingsVisible, setIsTtsSettingsVisible] = useState(false);
 
-  // sortedSegments needs to be declared before speakableItems so it can be accessed
-  const sortedSegments = useMemo(() => {
-    if (!data) return [];
-    return Array.from(
-      new Set([
-        ...Object.keys(data.root_text || {}),
-        ...Object.keys(data.translation_text || {}),
-      ]),
-    ).sort((a, b) =>
-      a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }),
-    );
-  }, [data]);
+  const resolvedRootLang = useMemo(() => {
+    if (data?.root_lang) return data.root_lang;
+    const lowerUid = uid?.toLowerCase() || "";
+    if (/^(t\d|da\d|da-ot|ma\d|ma-ot|sa\d|sa-|ea\d|ea-)/.test(lowerUid)) {
+      return "lzh";
+    } else if (lowerUid.startsWith("arv")) {
+      return "san";
+    }
+    return "pli";
+  }, [data, uid]);
+
+  const isRootScriptAllowed =
+    resolvedRootLang === "pli" || resolvedRootLang === "san" || resolvedRootLang === "en";
+
+  // Sort segment keys in natural document order (numeric index for :legacy:, natural sort for Bilara)
+  const sortSegmentKeys = useCallback((keys: string[]) => {
+    const getLegacyIndex = (key: string): number | null => {
+      if (!key.includes(":legacy:")) return null;
+      const num = parseInt(key.split(":")[3] ?? "", 10);
+      return Number.isFinite(num) ? num : null;
+    };
+
+    return [...keys].sort((a, b) => {
+      const idxA = getLegacyIndex(a);
+      const idxB = getLegacyIndex(b);
+      if (idxA !== null && idxB !== null) {
+        return idxA - idxB;
+      }
+      return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+    });
+  }, []);
+
+  // Build aligned or proportionally interleaved bilingual segments
+  const displaySegments = useMemo(() => {
+    if (!data) return [] as { segId: string; root?: string; trans?: string; comment?: string }[];
+
+    const rootMap = isRootScriptAllowed ? data.root_text || {} : {};
+    const transMap = data.translation_text || {};
+    const commentMap = data.comment_text || {};
+
+    const rootKeys = sortSegmentKeys(Object.keys(rootMap));
+    const transKeys = sortSegmentKeys(Object.keys(transMap));
+
+    const hasBoth = rootKeys.length > 0 && transKeys.length > 0;
+    const hasOverlap = hasBoth && transKeys.some((k) => Object.prototype.hasOwnProperty.call(rootMap, k));
+
+    // Standard aligned Bilara texts (Sutta, Vinaya) or single-language texts
+    if (!hasBoth || hasOverlap) {
+      const allKeys = sortSegmentKeys(Array.from(new Set([...rootKeys, ...transKeys])));
+      return allKeys.map((segId) => ({
+        segId,
+        root: rootMap[segId],
+        trans: transMap[segId],
+        comment: commentMap[segId],
+      }));
+    }
+
+    // Non-aligned bilingual texts (e.g. Abhidhamma Bilara Pali + Legacy HTML, or downloaded HTML pairs)
+    const R = rootKeys.length;
+    const T = transKeys.length;
+    const items: { segId: string; root?: string; trans?: string; comment?: string }[] = [];
+
+    if (R >= T) {
+      for (let j = 0; j < T; j++) {
+        const start = Math.floor((j * R) / T);
+        const end = Math.floor(((j + 1) * R) / T);
+        const tKey = transKeys[j];
+
+        for (let i = start; i < end - 1; i++) {
+          const rKey = rootKeys[i];
+          items.push({
+            segId: rKey,
+            root: rootMap[rKey],
+            comment: commentMap[rKey],
+          });
+        }
+
+        const rLast = rootKeys[end - 1];
+        items.push({
+          segId: tKey,
+          root: rootMap[rLast],
+          trans: transMap[tKey],
+          comment: commentMap[tKey] ?? commentMap[rLast],
+        });
+      }
+    } else {
+      for (let i = 0; i < R; i++) {
+        const start = Math.floor((i * T) / R);
+        const end = Math.floor(((i + 1) * T) / R);
+        const rKey = rootKeys[i];
+        const tFirst = transKeys[start];
+
+        items.push({
+          segId: tFirst,
+          root: rootMap[rKey],
+          trans: transMap[tFirst],
+          comment: commentMap[tFirst] ?? commentMap[rKey],
+        });
+
+        for (let j = start + 1; j < end; j++) {
+          const tKey = transKeys[j];
+          items.push({
+            segId: tKey,
+            trans: transMap[tKey],
+            comment: commentMap[tKey],
+          });
+        }
+      }
+    }
+
+    return items;
+  }, [data, isRootScriptAllowed, sortSegmentKeys]);
 
   // Speakable items selector (English Translation text)
   const speakableItems = useMemo(() => {
@@ -186,13 +286,12 @@ export default function ReaderScreen() {
 
     const items: { segId: string; text: string; index: number }[] = [];
 
-    sortedSegments.forEach((segId, index) => {
-      const trans = data.translation_text[segId];
-      if (trans && trans.trim()) {
-        const cleanText = stripHtml(trans).trim();
+    displaySegments.forEach((seg, index) => {
+      if (seg.trans && seg.trans.trim()) {
+        const cleanText = stripHtml(seg.trans).trim();
         if (cleanText) {
           items.push({
-            segId,
+            segId: seg.segId,
             text: cleanText,
             index,
           });
@@ -201,7 +300,7 @@ export default function ReaderScreen() {
     });
 
     return items;
-  }, [data, sortedSegments]);
+  }, [data, displaySegments]);
 
   const currentPlayingSegId = useMemo(() => {
     if (!isTtsActive || currentTtsIndex < 0 || currentTtsIndex >= speakableItems.length) {
@@ -239,8 +338,12 @@ export default function ReaderScreen() {
     };
   }, [isTtsActive, data]);
 
+  const ttsSessionRef = useRef(0);
+
   useEffect(() => {
+    const sessionRef = ttsSessionRef;
     return () => {
+      sessionRef.current++;
       Speech.stop().catch(err => console.error("Error stopping Speech on unmount:", err));
     };
   }, []);
@@ -254,6 +357,7 @@ export default function ReaderScreen() {
       return;
     }
 
+    const sessionId = ++ttsSessionRef.current;
     const item = speakableItems[indexToSpeak];
     setCurrentTtsIndex(indexToSpeak);
 
@@ -268,19 +372,24 @@ export default function ReaderScreen() {
     }
 
     await Speech.stop();
+    if (sessionId !== ttsSessionRef.current) return;
 
     Speech.speak(item.text, {
       pitch,
       rate,
       voice: selectedVoice?.identifier,
       onDone: () => {
-        speakCurrentItemRef.current(indexToSpeak + 1);
+        if (sessionId === ttsSessionRef.current) {
+          speakCurrentItemRef.current(indexToSpeak + 1);
+        }
       },
       onStopped: () => {
       },
       onError: (err) => {
         console.error("Speech speak error:", err);
-        setIsPlaying(false);
+        if (sessionId === ttsSessionRef.current) {
+          setIsPlaying(false);
+        }
       },
     });
   }, [speakableItems, pitch, rate, selectedVoice]);
@@ -292,6 +401,7 @@ export default function ReaderScreen() {
 
   const handlePlayPause = useCallback(async () => {
     if (isPlaying) {
+      ttsSessionRef.current++;
       await Speech.stop();
       setIsPlaying(false);
     } else {
@@ -343,6 +453,7 @@ export default function ReaderScreen() {
   }, [currentTtsIndex, speakableItems, isPlaying, speakCurrentItem]);
 
   const handleCloseTts = useCallback(async () => {
+    ttsSessionRef.current++;
     await Speech.stop();
     setIsPlaying(false);
     setIsTtsActive(false);
@@ -378,17 +489,6 @@ export default function ReaderScreen() {
       speakCurrentItemRef.current(currentTtsIndex);
     }
   }, [selectedVoice, pitch, rate, isPlaying, isTtsActive, currentTtsIndex]);
-
-  const resolvedRootLang = useMemo(() => {
-    if (data?.root_lang) return data.root_lang;
-    const lowerUid = uid?.toLowerCase() || "";
-    if (lowerUid.startsWith("t") || lowerUid.startsWith("da") || lowerUid.startsWith("ma") || lowerUid.startsWith("sa") || lowerUid.startsWith("ea")) {
-      return "lzh";
-    } else if (lowerUid.startsWith("arv")) {
-      return "san";
-    }
-    return "pli";
-  }, [data, uid]);
 
   const initReader = useCallback(async (isMounted: boolean) => {
     setLoading(true);
@@ -528,15 +628,12 @@ export default function ReaderScreen() {
       if (rootTitle) copyText += `${stripHtml(rootTitle)}\n`;
       copyText += "\n";
 
-      sortedSegments.forEach((segId) => {
+      displaySegments.forEach(({ segId, root: rootLine, trans: transLine }) => {
         const isHeader = segId.includes(":legacy:")
           ? (segId.split(":")[2] === "division" || segId.split(":")[2] === "h1" || segId.split(":")[2] === "h2" || segId.split(":")[2] === "h3")
           : segId.split(":")[1]?.startsWith("0.");
 
         if (isHeader) return;
-
-        const rootLine = data?.root_text?.[segId];
-        const transLine = data?.translation_text?.[segId];
 
         if (showPali && rootLine) {
           copyText += `${stripHtml(rootLine)}\n`;
@@ -591,15 +688,12 @@ export default function ReaderScreen() {
       if (rootTitle) textToShare += `${stripHtml(rootTitle)}\n`;
       textToShare += "\n";
 
-      sortedSegments.forEach((segId) => {
+      displaySegments.forEach(({ segId, root: rootLine, trans: transLine }) => {
         const isHeader = segId.includes(":legacy:")
           ? (segId.split(":")[2] === "division" || segId.split(":")[2] === "h1" || segId.split(":")[2] === "h2" || segId.split(":")[2] === "h3")
           : segId.split(":")[1]?.startsWith("0.");
 
         if (isHeader) return;
-
-        const rootLine = data?.root_text?.[segId];
-        const transLine = data?.translation_text?.[segId];
 
         if (showPali && rootLine) {
           textToShare += `${stripHtml(rootLine)}\n`;
@@ -633,27 +727,27 @@ export default function ReaderScreen() {
   }, [data]);
 
   const renderSegment = useCallback(
-    ({ item: segId }: { item: string }) => (
+    ({ item }: { item: { segId: string; root?: string; trans?: string; comment?: string } }) => (
       <SegmentItem
-        segId={segId}
-        root={data?.root_text?.[segId]}
-        trans={data?.translation_text?.[segId]}
-        comment={data?.comment_text?.[segId]}
+        segId={item.segId}
+        root={item.root}
+        trans={item.trans}
+        comment={item.comment}
         colors={colors}
         fontSize={fontSize}
-        showPali={showPali || !hasTranslation}
+        showPali={isRootScriptAllowed && (showPali || !hasTranslation)}
         showTranslation={showTranslation}
         showSegments={showSegments}
         showComments={showComments}
         onCommentPress={setSelectedComment}
-        annotation={userAnnotations[segId]}
-        userNote={userNotes[segId]}
+        annotation={userAnnotations[item.segId]}
+        userNote={userNotes[item.segId]}
         onSegmentPress={setActiveSegmentId}
         authorUid={data?.author_uid}
-        isPlaying={segId === currentPlayingSegId}
+        isPlaying={item.segId === currentPlayingSegId}
       />
     ),
-    [data, colors, fontSize, showPali, showTranslation, showSegments, showComments, hasTranslation, userAnnotations, userNotes, currentPlayingSegId],
+    [data, colors, fontSize, showPali, showTranslation, showSegments, showComments, hasTranslation, isRootScriptAllowed, userAnnotations, userNotes, currentPlayingSegId],
   );
 
   return (
@@ -748,9 +842,9 @@ export default function ReaderScreen() {
       ) : (
         <FlatList
           ref={flatListRef}
-          data={sortedSegments}
+          data={displaySegments}
           renderItem={renderSegment}
-          keyExtractor={(item) => item}
+          keyExtractor={(item) => item.segId}
           contentContainerStyle={styles.listContent}
           extraData={currentPlayingSegId}
           initialNumToRender={15}
@@ -775,7 +869,9 @@ export default function ReaderScreen() {
               <View style={[styles.infoBanner, { backgroundColor: colors.surfaceVariant, borderColor: colors.divider }]}>
                 <Ionicons name="information-circle-outline" size={20} color={colors.textSecondary} style={{ marginRight: spacing.sm }} />
                 <Text style={[styles.infoBannerText, { color: colors.textSecondary }]}>
-                  No English translation is available for this text. Showing {getLanguageName(resolvedRootLang)} root text.
+                  {isRootScriptAllowed
+                    ? `No English translation is available for this text. Showing ${getLanguageName(resolvedRootLang)} root text.`
+                    : "No English translation is available for this text."}
                 </Text>
               </View>
             )}
@@ -783,7 +879,9 @@ export default function ReaderScreen() {
               <View style={[styles.infoBanner, { backgroundColor: colors.surfaceVariant, borderColor: colors.divider }]}>
                 <Ionicons name="information-circle-outline" size={20} color={colors.textSecondary} style={{ marginRight: spacing.sm }} />
                 <Text style={[styles.infoBannerText, { color: colors.textSecondary }]}>
-                  This is a legacy, non-aligned translation by {data?.author_uid ? data.author_uid.charAt(0).toUpperCase() + data.author_uid.slice(1) : "author"}. {getLanguageName(resolvedRootLang)} and English texts are shown independently.
+                  {isRootScriptAllowed
+                    ? `This is a legacy, non-aligned translation by ${data?.author_uid ? data.author_uid.charAt(0).toUpperCase() + data.author_uid.slice(1) : "author"}. ${getLanguageName(resolvedRootLang)} and English texts are interleaved by section.`
+                    : `This is a legacy translation by ${data?.author_uid ? data.author_uid.charAt(0).toUpperCase() + data.author_uid.slice(1) : "author"}.`}
                 </Text>
               </View>
             )}
@@ -1167,11 +1265,14 @@ export default function ReaderScreen() {
               <ScrollView showsVerticalScrollIndicator={false}>
                 {/* Display Mode options */}
                 <Text style={[styles.sheetSubLabel, { color: colors.textSecondary }]}>DISPLAY MODE</Text>
-                {[
-                  { label: "Bilingual (EN + Pāli)", mode: "bilingual" },
-                  { label: "English Only", mode: "en" },
-                  { label: `${getLanguageName(resolvedRootLang)} Only`, mode: "pli" },
-                ].map((item) => (
+                {(isRootScriptAllowed
+                  ? [
+                      { label: `Bilingual (EN + ${getLanguageName(resolvedRootLang)})`, mode: "bilingual" },
+                      { label: "English Only", mode: "en" },
+                      { label: `${getLanguageName(resolvedRootLang)} Only`, mode: "pli" },
+                    ]
+                  : [{ label: "English Only", mode: "en" }]
+                ).map((item) => (
                   <Pressable
                     key={item.mode}
                     style={({ pressed }) => [

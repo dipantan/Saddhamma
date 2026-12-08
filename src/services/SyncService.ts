@@ -2,7 +2,7 @@ import { Directory, File as ExpoFile, Paths } from 'expo-file-system';
 import { unzip } from 'react-native-zip-archive';
 import * as Notifications from 'expo-notifications';
 import { Alert, Platform } from 'react-native';
-import { closeDb, getDb, isDataReady } from '@/services/DataService';
+import { closeDb, getDb, getSqliteDirUri, isDataReady } from '@/services/DataService';
 
 const RELEASE_BASE = "https://github.com/dipantan/suttacentral-api-server/releases/latest/download";
 const SQLITE_ZIP_URL = `${RELEASE_BASE}/sutta_db.zip`;
@@ -10,10 +10,6 @@ const VERSION_URL = `${RELEASE_BASE}/data.json`;
 
 const CACHE_ZIP_PATH = `${Paths.cache.uri}sutta_db.zip`;
 const STAGING_DIR_URI = `${Paths.cache.uri}sqlite_staging/`;
-const SQLITE_DIR_URI = `${Paths.document.uri}SQLite/`;
-const SQLITE_DB_PATH = `${SQLITE_DIR_URI}sutta_db.sqlite`;
-const SQLITE_WAL_PATH = `${SQLITE_DIR_URI}sutta_db.sqlite-wal`;
-const SQLITE_SHM_PATH = `${SQLITE_DIR_URI}sutta_db.sqlite-shm`;
 const DATA_DIR_URI = `${Paths.document.uri}sutta_data/`;
 const VERSION_PATH = `${DATA_DIR_URI}version.json`;
 
@@ -21,6 +17,10 @@ const SYNC_NOTIF_ID = "sutta-library-sync-status";
 
 let isSyncActive = false;
 let activeNotificationPromise: Promise<void> | null = null;
+
+export function isSyncInProgress(): boolean {
+  return isSyncActive;
+}
 
 async function setupSyncNotificationChannel() {
   if (Platform.OS === 'android') {
@@ -107,28 +107,35 @@ export async function getLocalVersion(): Promise<VersionInfo | null> {
   }
 }
 
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs: number): Promise<T> {
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new Error(`Request timed out after ${timeoutMs}ms`)), timeoutMs);
+  });
+
+  const response = await Promise.race([fetch(url), timeoutPromise]);
+  if (!response || !response.ok) {
+    throw new Error(`HTTP error ${response?.status ?? "unknown"}`);
+  }
+  return (await response.json()) as T;
+}
+
 export async function checkForUpdates(
   onUpdateAction?: () => void,
   showNotification: boolean = true
 ): Promise<VersionInfo | false> {
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
-    let response;
-    try {
-      response = await fetch(VERSION_URL, { signal: controller.signal });
-    } finally {
-      clearTimeout(timeoutId);
-    }
-    
-    if (!response || !response.ok) return false;
-    const latest: VersionInfo = await response.json();
+    const latest = await fetchJsonWithTimeout<VersionInfo>(VERSION_URL, 12000);
 
     const versionFile = new ExpoFile(VERSION_PATH);
     if (await versionFile.exists) {
       const localContent = await versionFile.text();
       const local: VersionInfo = JSON.parse(localContent);
-      if (local.commit === latest.commit) {
+      const dbReady = await isDataReady();
+      if (
+        dbReady &&
+        local.commit === latest.commit &&
+        Boolean(local.sqlite_bundle) === Boolean(latest.sqlite_bundle)
+      ) {
         console.log("Data is already up to date.");
         return false;
       }
@@ -201,17 +208,16 @@ export async function syncData(
     // If updateInfo is false but we are not ready, retrieve version info
     let finalUpdateInfo = updateInfo;
     if (!finalUpdateInfo) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
       try {
-        const response = await fetch(VERSION_URL, { signal: controller.signal });
-        if (response && response.ok) {
-          finalUpdateInfo = await response.json();
-        }
+        finalUpdateInfo = await fetchJsonWithTimeout<VersionInfo>(VERSION_URL, 15000);
       } catch (e) {
-        console.error("Network fetch failed in syncData:", e);
-      } finally {
-        clearTimeout(timeoutId);
+        console.warn("Version metadata fetch failed in syncData, using fallback:", e);
+        if (!ready) {
+          finalUpdateInfo = {
+            commit: "initial",
+            updated_at: new Date().toISOString(),
+          };
+        }
       }
     }
 
@@ -223,27 +229,50 @@ export async function syncData(
     onProgress({ percent: 0, message: "Connecting to server...", stage: 'downloading' });
     updateSyncNotification("Sutta Library Sync", "Connecting to server...");
 
+    // Release any open SQLite connection before downloading/replacing the DB
+    await closeDb();
+
     const cacheZipFile = new ExpoFile(CACHE_ZIP_PATH);
     if (await cacheZipFile.exists) {
       try { await cacheZipFile.delete(); } catch {}
     }
 
     let lastNotifTime = 0;
+    let lastUiUpdateTime = 0;
+    let lastReportedPercent: number | null = -1;
 
     const downloadTask = ExpoFile.createDownloadTask(SQLITE_ZIP_URL, cacheZipFile, {
       onProgress: (progress) => {
-        const percent = Math.round((progress.bytesWritten / progress.totalBytes) * 100);
-        onProgress({
-          percent: percent / 100,
-          message: "Downloading pre-indexed database...",
-          stage: 'downloading',
-        });
+        const hasTotal = typeof progress.totalBytes === "number" && progress.totalBytes > 0;
+        const percent = hasTotal
+          ? Math.min(100, Math.max(0, Math.round((progress.bytesWritten / progress.totalBytes) * 100)))
+          : null;
+
+        const now = Date.now();
+        // Throttle React UI progress updates to avoid flooding the JS bridge
+        if (
+          percent === 100 ||
+          (percent !== lastReportedPercent && now - lastUiUpdateTime >= 150) ||
+          (percent === null && now - lastUiUpdateTime >= 250)
+        ) {
+          lastUiUpdateTime = now;
+          lastReportedPercent = percent;
+          onProgress({
+            percent: percent !== null ? percent / 100 : null,
+            message: "Downloading pre-indexed database...",
+            stage: 'downloading',
+          });
+        }
 
         // Throttle system notification updates to every 1.5s
-        const now = Date.now();
         if (now - lastNotifTime > 1500 || percent === 100) {
           lastNotifTime = now;
-          updateSyncNotification("Sutta Library Sync", `Downloading pre-indexed database... ${percent}%`);
+          updateSyncNotification(
+            "Sutta Library Sync",
+            percent !== null
+              ? `Downloading pre-indexed database... ${percent}%`
+              : "Downloading pre-indexed database..."
+          );
         }
       }
     });
@@ -254,7 +283,7 @@ export async function syncData(
     onProgress({ percent: null, message: "Installing database...", stage: 'extracting' });
     updateSyncNotification("Sutta Library Sync", "Installing database...");
 
-    // 1. Release active SQLite connection locks
+    // Ensure SQLite locks are released before extraction/replacement
     await closeDb();
 
     // 2. Prepare staging directory
@@ -268,29 +297,30 @@ export async function syncData(
     await unzip(result.uri, stagingDir.uri);
 
     // 4. Locate extracted sqlite file
-    const stagedDbFile = new ExpoFile(`${stagingDir.uri}sutta_db.sqlite`);
+    const stagedDbFile = new ExpoFile(stagingDir, "sutta_db.sqlite");
     if (!(await stagedDbFile.exists)) {
       throw new Error("Extracted archive did not contain sutta_db.sqlite");
     }
 
     // 5. Ensure target SQLite directory exists
-    const sqliteDir = new Directory(SQLITE_DIR_URI);
+    const sqliteDirUri = getSqliteDirUri();
+    const sqliteDir = new Directory(sqliteDirUri);
     if (!(await sqliteDir.exists)) {
       await sqliteDir.create({ intermediates: true });
     }
 
-    // 6. Delete old WAL / SHM files to prevent corruption with replaced DB
-    try {
-      const walFile = new ExpoFile(SQLITE_WAL_PATH);
-      if (await walFile.exists) await walFile.delete();
-      const shmFile = new ExpoFile(SQLITE_SHM_PATH);
-      if (await shmFile.exists) await shmFile.delete();
-    } catch (e) {
-      console.warn("Could not remove old WAL/SHM files:", e);
+    // 6. Delete old WAL / SHM / journal files to prevent corruption with replaced DB
+    for (const sidecarName of ["sutta_db.sqlite-wal", "sutta_db.sqlite-shm", "sutta_db.sqlite-journal"]) {
+      try {
+        const sidecarFile = new ExpoFile(sqliteDir, sidecarName);
+        if (await sidecarFile.exists) await sidecarFile.delete();
+      } catch (e) {
+        console.warn(`Could not remove old ${sidecarName}:`, e);
+      }
     }
 
     // 7. Replace the database file with the newly extracted pre-indexed database
-    const targetDbFile = new ExpoFile(SQLITE_DB_PATH);
+    const targetDbFile = new ExpoFile(sqliteDir, "sutta_db.sqlite");
     if (await targetDbFile.exists) {
       try { await targetDbFile.delete(); } catch {}
     }
@@ -300,21 +330,25 @@ export async function syncData(
     try {
       await stagingDir.delete();
       if (await cacheZipFile.exists) await cacheZipFile.delete();
-    } catch (e) {}
+    } catch {}
 
-    // 9. Save version info
+    // 9. Reopen database connection to verify ready state before recording version
+    console.log("Verifying new database instance...");
+    const db = await getDb();
+    const countCheck = await db.getFirstAsync<{ count: number }>("SELECT count(*) as count FROM sutta_index");
+    const menuCheck = await db.getFirstAsync<{ count: number }>("SELECT count(*) as count FROM menus");
+    if ((countCheck?.count || 0) === 0 || (menuCheck?.count || 0) === 0) {
+      throw new Error("Installed database is empty or missing menu data.");
+    }
+    console.log(`Database ready with ${countCheck?.count || 0} suttas and ${menuCheck?.count || 0} menus.`);
+
+    // 10. Save version info after verification succeeds
     const dataDir = new Directory(DATA_DIR_URI);
     if (!(await dataDir.exists)) {
       await dataDir.create({ intermediates: true });
     }
     const versionFile = new ExpoFile(VERSION_PATH);
     await versionFile.write(JSON.stringify(finalUpdateInfo));
-
-    // 10. Reopen database connection to verify ready state
-    console.log("Verifying new database instance...");
-    const db = await getDb();
-    const countCheck = await db.getFirstAsync<{ count: number }>("SELECT count(*) as count FROM sutta_index");
-    console.log(`Database ready with ${countCheck?.count || 0} suttas.`);
 
     console.log("Sync complete!");
     onProgress({ percent: 1, message: "Sync complete!", stage: 'complete' });

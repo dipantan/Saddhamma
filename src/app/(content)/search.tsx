@@ -23,20 +23,27 @@ export default function SearchScreen() {
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchRequestIdRef = useRef(0);
 
   const performSearch = useCallback(async (text: string) => {
+    const requestId = ++searchRequestIdRef.current;
     if (!text.trim()) {
       setResults([]);
+      setLoading(false);
       return;
     }
     setLoading(true);
     try {
       const data = await searchSuttas(text);
-      setResults(data);
+      if (requestId === searchRequestIdRef.current) {
+        setResults(data);
+      }
     } catch (error) {
       console.error(error);
     } finally {
-      setLoading(false);
+      if (requestId === searchRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -57,7 +64,9 @@ export default function SearchScreen() {
     setQuery(text);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (!text.trim()) {
+      searchRequestIdRef.current++;
       setResults([]);
+      setLoading(false);
       return;
     }
     debounceRef.current = setTimeout(() => {

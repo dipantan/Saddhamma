@@ -1,16 +1,20 @@
-import * as FileSystem from "expo-file-system";
+import { File as ExpoFile, Paths } from "expo-file-system";
 import * as Device from "expo-device";
 import Constants from "expo-constants";
 import { Linking, Platform } from "react-native";
 
-const LOG_FILE_PATH = `${(FileSystem as any).documentDirectory || (FileSystem as any).cacheDirectory || ""}app_crash_logs.txt`;
+const LOG_FILE_PATH = `${Paths.document?.uri || Paths.cache?.uri || ""}app_crash_logs.txt`;
 const SUPPORT_EMAIL = "dipantan755@gmail.com";
+let isLoggingError = false;
+let originalConsoleErrorRef: ((...args: any[]) => void) | null = null;
 
 export function getLogFilePath(): string {
   return LOG_FILE_PATH;
 }
 
 export async function logError(error: any, context: string = "Global"): Promise<void> {
+  if (isLoggingError) return;
+  isLoggingError = true;
   try {
     const timestamp = new Date().toISOString();
     let message = "";
@@ -25,27 +29,31 @@ export async function logError(error: any, context: string = "Global"): Promise<
     const logEntry = `[${timestamp}] [${context}]\n${message}\n----------------------------------------\n\n`;
     console.log("[LoggerService]", logEntry);
 
-    const fileInfo = await FileSystem.getInfoAsync(LOG_FILE_PATH);
-    if (fileInfo.exists) {
-      const existingContent = await FileSystem.readAsStringAsync(LOG_FILE_PATH);
+    const logFile = new ExpoFile(LOG_FILE_PATH);
+    if (await logFile.exists) {
+      const existingContent = await logFile.text();
       // Keep logs under 500KB to prevent memory issues
       const truncatedContent = existingContent.length > 500000 
         ? existingContent.substring(existingContent.length - 250000) 
         : existingContent;
-      await FileSystem.writeAsStringAsync(LOG_FILE_PATH, truncatedContent + logEntry);
+      await logFile.write(truncatedContent + logEntry);
     } else {
-      await FileSystem.writeAsStringAsync(LOG_FILE_PATH, logEntry);
+      await logFile.write(logEntry);
     }
   } catch (err) {
-    console.error("Failed to write log to file:", err);
+    if (originalConsoleErrorRef) {
+      originalConsoleErrorRef("Failed to write log to file:", err);
+    }
+  } finally {
+    isLoggingError = false;
   }
 }
 
 export async function readLogs(): Promise<string> {
   try {
-    const fileInfo = await FileSystem.getInfoAsync(LOG_FILE_PATH);
-    if (fileInfo.exists) {
-      return await FileSystem.readAsStringAsync(LOG_FILE_PATH);
+    const logFile = new ExpoFile(LOG_FILE_PATH);
+    if (await logFile.exists) {
+      return await logFile.text();
     }
     return "No crash logs recorded yet.";
   } catch (err) {
@@ -55,9 +63,9 @@ export async function readLogs(): Promise<string> {
 
 export async function clearLogs(): Promise<void> {
   try {
-    const fileInfo = await FileSystem.getInfoAsync(LOG_FILE_PATH);
-    if (fileInfo.exists) {
-      await FileSystem.deleteAsync(LOG_FILE_PATH);
+    const logFile = new ExpoFile(LOG_FILE_PATH);
+    if (await logFile.exists) {
+      await logFile.delete();
     }
   } catch (err) {
     console.error("Failed to clear log file:", err);
@@ -140,6 +148,7 @@ export function initGlobalErrorHandler(): void {
 
     // Also intercept console.error
     const originalConsoleError = console.error;
+    originalConsoleErrorRef = originalConsoleError;
     console.error = (...args: any[]) => {
       originalConsoleError(...args);
       const msg = args.map(a => typeof a === "object" ? JSON.stringify(a) : String(a)).join(" ");

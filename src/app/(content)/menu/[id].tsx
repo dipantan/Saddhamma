@@ -35,32 +35,38 @@ export default function MenuScreen() {
         let blurb = "";
 
         if (Array.isArray(data)) {
-          if (data.length === 1 && data[0].children) {
+          if (data.length === 1) {
             const parent = data[0];
-            menuItems = parent.children;
-            appBarTitle =
-              parent.root_name || parent.translated_name || id.toUpperCase();
-            displayTitle =
-              parent.translated_name || parent.root_name || id.toUpperCase();
-            blurb = parent.blurb || "";
+            if (Array.isArray(parent?.children)) {
+              menuItems = parent.children;
+              appBarTitle =
+                parent.root_name || parent.translated_name || id.toUpperCase();
+              displayTitle =
+                parent.translated_name || parent.root_name || id.toUpperCase();
+              blurb = parent.blurb || "";
+            } else if (parent?.node_type === "leaf" || parent?.type === "text") {
+              menuItems = [parent];
+            }
           } else {
             menuItems = data;
           }
-        } else if (data.children) {
-          menuItems = data.children;
+        } else if (data && typeof data === "object") {
           appBarTitle =
             data.root_name || data.translated_name || id.toUpperCase();
           displayTitle =
             data.translated_name || data.root_name || id.toUpperCase();
           blurb = data.blurb || "";
-        } else {
-          menuItems = [data];
-          appBarTitle =
-            data.root_name || data.translated_name || id.toUpperCase();
-          displayTitle =
-            data.translated_name || data.root_name || id.toUpperCase();
-          blurb = data.blurb || "";
+          if (Array.isArray(data.children)) {
+            menuItems = data.children;
+          } else if (data.node_type === "leaf" || data.type === "text") {
+            menuItems = [data];
+          }
         }
+
+        // Filter out malformed/placeholder nodes missing a valid UID
+        menuItems = menuItems.filter(
+          (item) => item && typeof item === "object" && typeof item.uid === "string" && item.uid.length > 0
+        );
 
         // Sort items naturally if UIDs or child ranges contain numbers (e.g. SN 1.1-10, AN 1.31-40)
         const needsSorting = menuItems.some(
@@ -187,7 +193,7 @@ export default function MenuScreen() {
                 <Text
                   style={[styles.itemRoot, { color: colors.textSecondary }]}
                 >
-                  {(item.root_name || item.acronym || item.uid).toUpperCase()}
+                  {(item.root_name || item.acronym || item.uid || "").toUpperCase()}
                 </Text>
                 {item.child_range && (
                   <Text
@@ -222,7 +228,7 @@ export default function MenuScreen() {
                   },
                 ]}
               >
-                {item.uid.toUpperCase()}
+                {(item.uid || "").toUpperCase()}
               </Text>
             </View>
           )}

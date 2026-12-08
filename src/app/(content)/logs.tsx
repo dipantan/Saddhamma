@@ -153,9 +153,9 @@ export default function PracticeLogsScreen() {
   const changeDate = (days: number) => {
     const nextDate = new Date(selectedDate);
     nextDate.setDate(selectedDate.getDate() + days);
-    
-    // Prevent going into future
-    if (nextDate.getTime() > new Date().getTime()) {
+
+    // Prevent going into future (compare local YYYY-MM-DD calendar dates)
+    if (formatDateString(nextDate) > formatDateString(new Date())) {
       return;
     }
     setSelectedDate(nextDate);
@@ -266,9 +266,9 @@ export default function PracticeLogsScreen() {
   const calculateStreak = () => {
     if (meditationLogs.length === 0) return 0;
     
-    // Set of meditation dates in YYYY-MM-DD
+    // Set of meditation dates in local YYYY-MM-DD
     const dates = new Set(
-      meditationLogs.map((log) => new Date(log.timestamp).toISOString().split("T")[0])
+      meditationLogs.map((log) => formatDateString(new Date(log.timestamp)))
     );
     
     let streak = 0;
@@ -594,7 +594,7 @@ export default function PracticeLogsScreen() {
 
   const renderBadges = () => {
     // 1. Calculate statistics
-    const totalSuttasRead = readingLogs.length;
+    const totalSuttasRead = new Set(readingLogs.map(l => l.uid)).size;
     const totalSessions = meditationLogs.length;
     const totalMins = meditationLogs.reduce((sum, log) => sum + log.durationMinutes, 0);
     const maxDuration = meditationLogs.length > 0 
@@ -749,12 +749,12 @@ export default function PracticeLogsScreen() {
             <Text style={[styles.badgeSummaryTitle, { color: colors.textPrimary }]}>Dhamma Progress</Text>
             <Text style={[styles.badgeSummaryLevel, { color: colors.primary }]}>
               {unlockedCount === totalBadges 
-                ? "Arahant (Noble One)" 
+                ? "Dedicated Practitioner" 
                 : unlockedCount >= 8 
-                ? "Sotāpanna (Stream-Enterer)" 
+                ? "Committed Practitioner" 
                 : unlockedCount >= 4 
-                ? "Kalyāṇamitta (Virtuous Friend)" 
-                : "Sādhaka (Practitioner)"}
+                ? "Consistent Practitioner" 
+                : "Beginning Practitioner"}
             </Text>
             <Text style={[styles.badgeSummarySub, { color: colors.textSecondary }]}>
               {unlockedCount} of {totalBadges} badges unlocked
