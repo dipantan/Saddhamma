@@ -56,6 +56,17 @@ export interface PaliTerm {
   suttaRef?: string;
 }
 
+export interface StudyPath {
+  id: string;
+  title: string;
+  description: string;
+  suttas: {
+    uid: string;
+    ref: string;
+    title: string;
+  }[];
+}
+
 export const CHANTS: ChantItem[] = [
   {
     id: "namakkara",
@@ -409,3 +420,87 @@ export const PALI_GLOSSARY: PaliTerm[] = [
   { term: "Vipassanā", meaning: "Insight", detail: "Seeing phenomena clearly as impermanent, unsatisfactory, and not-self." },
   { term: "Yoniso Manasikāra", meaning: "Wise Attention", detail: "Directing attention skillfully toward the causes and cessation of suffering." },
 ];
+
+export const STUDY_PATHS: StudyPath[] = [
+  {
+    id: "foundations",
+    title: "Foundations of the Dhamma",
+    description: "Essential discourses introducing the Four Noble Truths, the Middle Way, and not-self.",
+    suttas: [
+      { uid: "sn56.11", ref: "SN 56.11", title: "Setting in Motion the Wheel of Dhamma" },
+      { uid: "sn45.8", ref: "SN 45.8", title: "Analysis of the Noble Eightfold Path" },
+      { uid: "sn22.59", ref: "SN 22.59", title: "The Characteristic of Not-Self" },
+      { uid: "an5.57", ref: "AN 5.57", title: "Subjects for Frequent Recollection" },
+      { uid: "mn61", ref: "MN 61", title: "Advice to Rāhula at Ambalaṭṭhikā" },
+    ],
+  },
+  {
+    id: "mindfulness-breath",
+    title: "Mindfulness & Breath",
+    description: "Core instructions on satipaṭṭhāna, breath meditation, and body awareness.",
+    suttas: [
+      { uid: "mn10", ref: "MN 10", title: "Mindfulness Meditation (Satipaṭṭhāna)" },
+      { uid: "mn118", ref: "MN 118", title: "Mindfulness of Breathing (Ānāpānasati)" },
+      { uid: "mn119", ref: "MN 119", title: "Mindfulness of the Body" },
+      { uid: "sn47.8", ref: "SN 47.8", title: "The Cook (Skillful Observation)" },
+      { uid: "sn54.13", ref: "SN 54.13", title: "With Ānanda on Breath Meditation" },
+    ],
+  },
+  {
+    id: "ethics-lay-life",
+    title: "Ethics & Lay Practice",
+    description: "Practical guidance on generosity, precepts, livelihood, and harmonious living.",
+    suttas: [
+      { uid: "dn31", ref: "DN 31", title: "Advice to Sigāla (Lay Ethics)" },
+      { uid: "snp1.8", ref: "Snp 1.8", title: "The Hymn of Goodwill (Karaṇīya Mettā)" },
+      { uid: "snp2.4", ref: "Snp 2.4", title: "Discourse on Blessings (Maṅgala)" },
+      { uid: "an8.54", ref: "AN 8.54", title: "With Dīghajāṇu (Lay Welfare)" },
+      { uid: "an5.177", ref: "AN 5.177", title: "Ethical Trade (Right Livelihood)" },
+    ],
+  },
+  {
+    id: "insight-conditionality",
+    title: "Conditionality & Insight",
+    description: "Discourses on dependent origination, sense-restraint, and letting go.",
+    suttas: [
+      { uid: "sn12.2", ref: "SN 12.2", title: "Analysis of Dependent Origination" },
+      { uid: "sn12.15", ref: "SN 12.15", title: "With Kaccānagotta (Right View)" },
+      { uid: "mn18", ref: "MN 18", title: "The Honeyball (Proliferation)" },
+      { uid: "ud1.10", ref: "Ud 1.10", title: "With Bāhiya (In the Seen, Just the Seen)" },
+      { uid: "sn35.95", ref: "SN 35.95", title: "With Māluṅkyaputta" },
+    ],
+  },
+];
+
+function normalizePaliWord(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/[ā]/g, "a")
+    .replace(/[ī]/g, "i")
+    .replace(/[ū]/g, "u")
+    .replace(/[ṃṁ]/g, "m")
+    .replace(/[ṅñṇ]/g, "n")
+    .replace(/[ṭ]/g, "t")
+    .replace(/[ḍ]/g, "d")
+    .replace(/[ḷ]/g, "l")
+    .replace(/[^a-z]/g, "");
+}
+
+/**
+ * Finds matching Pāli glossary terms within a segment's root/translation text,
+ * normalizing diacritics and common Pāli nominal endings.
+ */
+export function findMatchingPaliTerms(text: string): PaliTerm[] {
+  if (!text) return [];
+  const rawWords = text.split(/[\s,.;:!?()'"“”‘’—–-]+/).filter(Boolean);
+  const normalizedWords = rawWords.map(normalizePaliWord).filter((w) => w.length >= 4);
+
+  return PALI_GLOSSARY.filter((entry) => {
+    const parts = entry.term.split(/[\s-]+/).map(normalizePaliWord).filter((p) => p.length >= 4);
+    return parts.some((stem) =>
+      normalizedWords.some(
+        (w) => w === stem || (stem.length >= 4 && w.startsWith(stem))
+      )
+    );
+  });
+}

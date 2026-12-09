@@ -1,8 +1,8 @@
-import { getRootCategories, isDataReady, getDailySutta } from "@/services/DataService";
+import { getRootCategories, isDataReady, getDailySutta, getReadingLogs, type ReadingLog } from "@/services/DataService";
 import { checkForUpdates, syncData } from "@/services/SyncService";
 import { useTheme } from "@/theme/ThemeContext";
 import { radius, spacing } from "@/theme/tokens";
-import { Stack, useRouter } from "expo-router";
+import { Stack, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import {
@@ -37,6 +37,19 @@ export default function HomeScreen() {
   const [elapsedTime, setElapsedTime] = useState(0);
   const [isLoadingCategories, setIsLoadingCategories] = useState(false);
   const [dailySutta, setDailySutta] = useState<{ uid: string; title: string; acronym?: string } | null>(null);
+  const [recentSutta, setRecentSutta] = useState<ReadingLog | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      let isMounted = true;
+      getReadingLogs().then((logs) => {
+        if (isMounted) setRecentSutta(logs[0] ?? null);
+      });
+      return () => {
+        isMounted = false;
+      };
+    }, [])
+  );
 
   const loadCategories = useCallback(async () => {
     setIsLoadingCategories(true);
@@ -176,6 +189,45 @@ export default function HomeScreen() {
                 />
               )}
             </View>
+
+            {/* Continue Reading Card */}
+            {recentSutta && (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.dhammaBannerCard,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: colors.cardBorder,
+                    marginBottom: spacing.md,
+                    marginTop: 0,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+                onPress={() =>
+                  router.push({
+                    pathname: "/reader/[uid]",
+                    params: { uid: recentSutta.uid, title: recentSutta.title },
+                  } as any)
+                }
+              >
+                <View style={[styles.companionIconBg, { backgroundColor: colors.accent + "15", marginBottom: 0 }]}>
+                  <Ionicons name="time-outline" size={20} color={colors.accent} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.dailyHeaderLabel, { color: colors.accent, marginBottom: 2 }]}>
+                    Continue Reading
+                  </Text>
+                  <Text style={[styles.companionTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+                    {recentSutta.title}
+                  </Text>
+                </View>
+                <View style={[styles.uidBadge, { backgroundColor: colors.surfaceVariant }]}>
+                  <Text style={[styles.uidBadgeText, { color: colors.textSecondary }]}>
+                    {recentSutta.uid.toUpperCase()}
+                  </Text>
+                </View>
+              </Pressable>
+            )}
 
             {/* Sutta of the Day Card */}
             {dailySutta && (

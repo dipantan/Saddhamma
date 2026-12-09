@@ -2,12 +2,17 @@ import {
   CONTEMPLATIONS,
   DHAMMA_FRAMEWORKS,
   PALI_GLOSSARY,
+  STUDY_PATHS,
 } from "@/data/practiceData";
+import {
+  loadCompletedStudyUids,
+  toggleStudyUidCompleted,
+} from "@/services/StudyPathService";
 import { useTheme } from "@/theme";
 import { radius, spacing } from "@/theme/tokens";
 import { Ionicons } from "@expo/vector-icons";
 import { Stack, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Pressable,
   ScrollView,
@@ -17,13 +22,29 @@ import {
   View,
 } from "react-native";
 
-type TabType = "contemplations" | "frameworks" | "glossary";
+type TabType = "contemplations" | "frameworks" | "glossary" | "paths";
 
 export default function DhammaReferenceScreen() {
   const { colors } = useTheme();
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabType>("contemplations");
   const [glossaryQuery, setGlossaryQuery] = useState("");
+  const [completedUids, setCompletedUids] = useState<string[]>([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    loadCompletedStudyUids().then((uids) => {
+      if (isMounted) setCompletedUids(uids);
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const handleToggleStudyUid = async (uid: string) => {
+    const next = await toggleStudyUidCompleted(uid);
+    setCompletedUids(next);
+  };
 
   const filteredGlossary = useMemo(() => {
     const q = glossaryQuery.trim().toLowerCase();
@@ -51,9 +72,10 @@ export default function DhammaReferenceScreen() {
       <View style={[styles.tabBar, { backgroundColor: colors.surfaceVariant }]}>
         {(
           [
-            { key: "contemplations", label: "Contemplations" },
-            { key: "frameworks", label: "Frameworks" },
-            { key: "glossary", label: "Pāli Glossary" },
+            { key: "contemplations", label: "Reflect" },
+            { key: "frameworks", label: "Dhamma" },
+            { key: "paths", label: "Study Paths" },
+            { key: "glossary", label: "Glossary" },
           ] as const
         ).map((tab) => {
           const active = activeTab === tab.key;
@@ -221,6 +243,85 @@ export default function DhammaReferenceScreen() {
               ))}
             </View>
           ))}
+
+        {activeTab === "paths" &&
+          STUDY_PATHS.map((path) => {
+            const doneCount = path.suttas.filter((s) => completedUids.includes(s.uid)).length;
+            return (
+              <View
+                key={path.id}
+                style={[
+                  styles.card,
+                  { backgroundColor: colors.card, borderColor: colors.cardBorder },
+                ]}
+              >
+                <View style={styles.cardHeaderRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
+                      {path.title}
+                    </Text>
+                  </View>
+                  <View style={[styles.suttaChip, { backgroundColor: colors.primary + "15" }]}>
+                    <Text style={[styles.suttaChipText, { color: colors.primary }]}>
+                      {doneCount}/{path.suttas.length} Read
+                    </Text>
+                  </View>
+                </View>
+                <Text style={[styles.introText, { color: colors.textSecondary }]}>
+                  {path.description}
+                </Text>
+                {path.suttas.map((s, idx) => {
+                  const isDone = completedUids.includes(s.uid);
+                  return (
+                    <View
+                      key={s.uid}
+                      style={[
+                        styles.promptBox,
+                        {
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: spacing.sm,
+                          borderTopWidth: idx === 0 ? 0 : 1,
+                          borderTopColor: colors.divider,
+                        },
+                      ]}
+                    >
+                      <Pressable
+                        onPress={() => handleToggleStudyUid(s.uid)}
+                        hitSlop={8}
+                      >
+                        <Ionicons
+                          name={isDone ? "checkbox" : "square-outline"}
+                          size={22}
+                          color={isDone ? colors.primary : colors.textTertiary}
+                        />
+                      </Pressable>
+                      <Pressable
+                        style={{ flex: 1 }}
+                        onPress={() => openSutta(s.uid, s.title)}
+                      >
+                        <Text
+                          style={[
+                            styles.promptHeading,
+                            {
+                              color: colors.textPrimary,
+                              textDecorationLine: isDone ? "line-through" : "none",
+                              opacity: isDone ? 0.65 : 1,
+                            },
+                          ]}
+                        >
+                          {s.ref} — {s.title}
+                        </Text>
+                      </Pressable>
+                      <Pressable onPress={() => openSutta(s.uid, s.title)} hitSlop={8}>
+                        <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            );
+          })}
 
         {activeTab === "glossary" &&
           filteredGlossary.map((entry) => (

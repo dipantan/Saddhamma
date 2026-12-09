@@ -14,6 +14,7 @@ import {
   stripHtml,
   toggleBookmark,
 } from "@/services/DataService";
+import { findMatchingPaliTerms } from "@/data/practiceData";
 import { radius, spacing, useTheme } from "@/theme";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
@@ -1024,6 +1025,37 @@ export default function ReaderScreen() {
               </View>
 
               <Text style={[styles.sheetSubLabel, { color: colors.textSecondary, marginTop: spacing.sm }]}>ACTIONS</Text>
+
+              {(() => {
+                const combinedSegText = `${stripHtml(data?.root_text?.[activeSegmentId] || "")} ${stripHtml(data?.translation_text?.[activeSegmentId] || "")}`;
+                const matchedTerms = findMatchingPaliTerms(combinedSegText);
+                if (matchedTerms.length === 0) return null;
+                return (
+                  <View style={{ marginBottom: spacing.md }}>
+                    <Text style={[styles.sheetSubLabel, { color: colors.textSecondary, marginTop: spacing.xs }]}>
+                      PĀLI GLOSSARY TERMS
+                    </Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
+                      {matchedTerms.map((t) => (
+                        <Pressable
+                          key={t.term}
+                          onPress={() => Alert.alert(`${t.term} — ${t.meaning}`, t.detail)}
+                          style={{
+                            paddingHorizontal: spacing.md,
+                            paddingVertical: spacing.xs,
+                            borderRadius: radius.full,
+                            backgroundColor: colors.surfaceVariant,
+                          }}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: "700", color: colors.textPali }}>
+                            {t.term} · {t.meaning}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  </View>
+                );
+              })()}
 
               <View style={{ gap: spacing.sm }}>
                 <View style={{ flexDirection: "row", gap: spacing.sm }}>

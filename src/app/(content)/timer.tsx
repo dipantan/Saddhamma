@@ -46,6 +46,8 @@ export default function MeditationTimerScreen() {
   // Bell states
   const [halfwayBell, setHalfwayBell] = useState(false);
   const [intervalMinutes, setIntervalMinutes] = useState(0);
+  const [settleDelayEnabled, setSettleDelayEnabled] = useState(false);
+  const [settleRemaining, setSettleRemaining] = useState(0);
 
   // References
   const timerRef = useRef<any>(null);
@@ -108,11 +110,17 @@ export default function MeditationTimerScreen() {
   // Start Timer
   const handleStart = () => {
     accumulatedElapsedRef.current = 0;
-    startTimeRef.current = Date.now();
     lastElapsedSecRef.current = 0;
     setIsRunning(true);
     setIsPaused(false);
-    startBreathingAnimation();
+    if (settleDelayEnabled) {
+      startTimeRef.current = null;
+      setSettleRemaining(10);
+    } else {
+      startTimeRef.current = Date.now();
+      setSettleRemaining(0);
+      startBreathingAnimation();
+    }
   };
 
   // Pause Timer
@@ -143,6 +151,7 @@ export default function MeditationTimerScreen() {
 
     setIsRunning(false);
     setIsPaused(false);
+    setSettleRemaining(0);
     setTimeLeft(selectedMinutes * 60);
     stopBreathingAnimation();
 
@@ -168,9 +177,26 @@ export default function MeditationTimerScreen() {
     setShowLogModal(true);
   };
 
+  // 10s Posture Settle Delay countdown
+  useEffect(() => {
+    if (!isRunning || isPaused || settleRemaining <= 0) return;
+
+    const id = setTimeout(() => {
+      const next = settleRemaining - 1;
+      setSettleRemaining(next);
+      if (next === 0) {
+        Vibration.vibrate(250);
+        startTimeRef.current = Date.now();
+        startBreathingAnimation();
+      }
+    }, 1000);
+
+    return () => clearTimeout(id);
+  }, [isRunning, isPaused, settleRemaining, startBreathingAnimation]);
+
   // Timer Tick Effect (Wall-clock accurate across screen lock & app backgrounding)
   useEffect(() => {
-    if (isRunning && !isPaused) {
+    if (isRunning && !isPaused && settleRemaining === 0) {
       const updateTick = () => {
         const elapsedSec = getElapsedSeconds();
         const prevElapsedSec = lastElapsedSecRef.current;
@@ -222,7 +248,7 @@ export default function MeditationTimerScreen() {
         clearInterval(timerRef.current);
       }
     }
-  }, [isRunning, isPaused, selectedMinutes, halfwayBell, intervalMinutes, getElapsedSeconds]);
+  }, [isRunning, isPaused, settleRemaining, selectedMinutes, halfwayBell, intervalMinutes, getElapsedSeconds]);
 
   // Clean up animation on unmount
   useEffect(() => {
@@ -259,12 +285,16 @@ export default function MeditationTimerScreen() {
   // Scale goes up from 0s to 4s (Inhale), goes down from 4s to 8s (Exhale)
   const isOvertime = timeLeft <= 0;
   const isExhaling = (Math.abs(timeLeft) % 8) < 4;
-  const instructionText = isRunning && !isPaused 
-    ? (isOvertime
-        ? `Overtime • ${isExhaling ? "Exhale gently…" : "Inhale deeply…"}`
-        : (isExhaling ? "Exhale gently…" : "Inhale deeply…")
-      ) 
-    : "Be still and mindfully aware";
+  const instructionText =
+    isRunning && !isPaused
+      ? settleRemaining > 0
+        ? `Settle posture… ${settleRemaining}s`
+        : isOvertime
+          ? `Overtime • ${isExhaling ? "Exhale gently…" : "Inhale deeply…"}`
+          : isExhaling
+            ? "Exhale gently…"
+            : "Inhale deeply…"
+      : "Be still and mindfully aware";
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -351,6 +381,20 @@ export default function MeditationTimerScreen() {
             <View style={styles.bellConfigHeader}>
               <Ionicons name="notifications-outline" size={20} color={colors.primary} style={{ marginRight: spacing.sm }} />
               <Text style={[styles.bellConfigTitle, { color: colors.textPrimary }]}>Haptic Bells</Text>
+            </View>
+
+            {/* 10s Settle Delay Toggle */}
+            <View style={[styles.bellSettingRow, { borderBottomWidth: 1, borderBottomColor: colors.divider, marginBottom: spacing.sm, paddingBottom: spacing.sm }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.bellSettingLabel, { color: colors.textPrimary }]}>10s Settle Delay</Text>
+                <Text style={[styles.bellSettingDesc, { color: colors.textSecondary }]}>Pause 10s to settle posture before starting</Text>
+              </View>
+              <Switch
+                value={settleDelayEnabled}
+                onValueChange={setSettleDelayEnabled}
+                trackColor={{ false: colors.divider, true: colors.primary + "80" }}
+                thumbColor={settleDelayEnabled ? colors.primary : colors.outline}
+              />
             </View>
 
             {/* Halfway Toggle */}
