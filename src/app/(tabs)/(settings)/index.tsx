@@ -18,6 +18,12 @@ import {
   saveMindfulnessBellSettings,
   type MindfulnessBellSettings,
 } from "@/services/MindfulnessBellService";
+import {
+  downloadOfflineDpd,
+  getOfflineDpdStatus,
+  removeOfflineDpd,
+  type OfflineDpdStatus,
+} from "@/services/DpdService";
 import { radius, spacing, useTheme, type ThemeMode } from "@/theme";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
@@ -69,6 +75,9 @@ export default function SettingsScreen() {
     endHour: 20,
   });
   const [isBackingUp, setIsBackingUp] = useState(false);
+  const [dpdStatus, setDpdStatus] = useState<OfflineDpdStatus>({ installed: false });
+  const [isDownloadingDpd, setIsDownloadingDpd] = useState(false);
+  const [dpdProgressMsg, setDpdProgressMsg] = useState("");
   const [reminderHour, setReminderHour] = useState(9);
   const [reminderMinute, setReminderMinute] = useState(0);
   const [reminderFrequency, setReminderFrequency] = useState<"once" | "daily" | "weekly">("daily");
@@ -233,10 +242,62 @@ export default function SettingsScreen() {
     loadMindfulnessBellSettings().then((loaded) => {
       if (isMounted) setBellSettings(loaded);
     });
+    getOfflineDpdStatus().then((status) => {
+      if (isMounted) setDpdStatus(status);
+    });
     return () => {
       isMounted = false;
     };
   }, []);
+
+  const handleDownloadDpd = () => {
+    if (isDownloadingDpd) return;
+    Alert.alert(
+      "Download Offline DPD",
+      "This downloads the full Digital Pāli Dictionary (~196 MB ZIP) for 100% offline Pāli lookup. Continue?",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Download",
+          onPress: async () => {
+            setIsDownloadingDpd(true);
+            setDpdProgressMsg("Starting download...");
+            const ok = await downloadOfflineDpd((_pct, msg) => {
+              setDpdProgressMsg(msg);
+            });
+            setIsDownloadingDpd(false);
+            setDpdProgressMsg("");
+            const updated = await getOfflineDpdStatus();
+            setDpdStatus(updated);
+            Alert.alert(
+              ok ? "Offline DPD Ready" : "Download Failed",
+              ok
+                ? "The Digital Pāli Dictionary is now installed for offline lookup."
+                : "Could not download the offline DPD database. Please check your connection and storage."
+            );
+          },
+        },
+      ]
+    );
+  };
+
+  const handleRemoveDpd = () => {
+    Alert.alert(
+      "Remove Offline DPD",
+      "Remove the downloaded offline DPD database? Online lookup & cached words will still work.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Remove",
+          style: "destructive",
+          onPress: async () => {
+            await removeOfflineDpd();
+            setDpdStatus({ installed: false });
+          },
+        },
+      ]
+    );
+  };
 
   const handleSaveBellSettings = async () => {
     setBellSettings(tempBellSettings);
@@ -524,6 +585,32 @@ export default function SettingsScreen() {
           disabled: isBackingUp,
           onPress: handleRestoreBackup,
         })}
+      </View>
+
+      <SectionHeader
+        title="Digital Pāli Dictionary (DPD)"
+        subtitle="Online API + local cache enabled by default; optional full offline DB"
+      />
+      <View style={styles.section}>
+        {renderSettingRow({
+          icon: "book-outline",
+          label: dpdStatus.installed ? "Update Offline DPD" : "Download Offline DPD",
+          value: isDownloadingDpd
+            ? dpdProgressMsg
+            : dpdStatus.installed
+              ? `Installed (${dpdStatus.sizeMB ?? "~"} MB)`
+              : "~196 MB",
+          disabled: isDownloadingDpd,
+          onPress: handleDownloadDpd,
+        })}
+        {dpdStatus.installed &&
+          renderSettingRow({
+            icon: "trash-outline",
+            label: "Remove Offline DPD",
+            value: dpdStatus.tag || "Installed",
+            disabled: isDownloadingDpd,
+            onPress: handleRemoveDpd,
+          })}
       </View>
 
       <SectionHeader title="About" />

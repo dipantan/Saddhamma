@@ -8,12 +8,14 @@ import {
   loadCompletedStudyUids,
   toggleStudyUidCompleted,
 } from "@/services/StudyPathService";
+import { DpdEntry, lookupDpd } from "@/services/DpdService";
 import { useTheme } from "@/theme";
 import { radius, spacing } from "@/theme/tokens";
 import { Ionicons } from "@expo/vector-icons";
 import { Stack, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -30,6 +32,22 @@ export default function DhammaReferenceScreen() {
   const [activeTab, setActiveTab] = useState<TabType>("contemplations");
   const [glossaryQuery, setGlossaryQuery] = useState("");
   const [completedUids, setCompletedUids] = useState<string[]>([]);
+  const [dpdResults, setDpdResults] = useState<DpdEntry[]>([]);
+  const [dpdLoading, setDpdLoading] = useState(false);
+  const [dpdSearchedTerm, setDpdSearchedTerm] = useState("");
+
+  const handleDpdSearch = async () => {
+    const q = glossaryQuery.trim();
+    if (!q) return;
+    setDpdLoading(true);
+    setDpdSearchedTerm(q);
+    try {
+      const res = await lookupDpd(q);
+      setDpdResults(res.entries);
+    } finally {
+      setDpdLoading(false);
+    }
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -116,11 +134,36 @@ export default function DhammaReferenceScreen() {
               autoCorrect={false}
             />
             {glossaryQuery.length > 0 && (
-              <Pressable onPress={() => setGlossaryQuery("")}>
+              <Pressable
+                onPress={() => {
+                  setGlossaryQuery("");
+                  setDpdResults([]);
+                  setDpdSearchedTerm("");
+                }}
+              >
                 <Ionicons name="close-circle" size={18} color={colors.textTertiary} />
               </Pressable>
             )}
           </View>
+          {glossaryQuery.trim().length > 0 && (
+            <Pressable
+              onPress={handleDpdSearch}
+              disabled={dpdLoading}
+              style={({ pressed }) => [
+                styles.dpdSearchBtn,
+                { backgroundColor: colors.primary, opacity: pressed ? 0.8 : 1 },
+              ]}
+            >
+              {dpdLoading ? (
+                <ActivityIndicator size="small" color={colors.textInverse} />
+              ) : (
+                <Ionicons name="book-outline" size={16} color={colors.textInverse} />
+              )}
+              <Text style={[styles.dpdSearchBtnText, { color: colors.textInverse }]}>
+                {dpdLoading ? "Searching DPD…" : `Search Digital Pāli Dictionary for "${glossaryQuery.trim()}"`}
+              </Text>
+            </Pressable>
+          )}
         </View>
       )}
 
@@ -323,40 +366,94 @@ export default function DhammaReferenceScreen() {
             );
           })}
 
-        {activeTab === "glossary" &&
-          filteredGlossary.map((entry) => (
-            <View
-              key={entry.term}
-              style={[
-                styles.card,
-                { backgroundColor: colors.card, borderColor: colors.cardBorder },
-              ]}
-            >
-              <View style={styles.cardHeaderRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.cardTitle, { color: colors.textPali }]}>
-                    {entry.term}
-                  </Text>
-                  <Text style={[styles.glossaryMeaning, { color: colors.textPrimary }]}>
-                    {entry.meaning}
-                  </Text>
-                </View>
-                {entry.suttaUid && (
-                  <Pressable
-                    onPress={() => openSutta(entry.suttaUid!, entry.term)}
-                    style={[styles.suttaChip, { backgroundColor: colors.primary + "15" }]}
-                  >
-                    <Text style={[styles.suttaChipText, { color: colors.primary }]}>
-                      {entry.suttaRef}
+        {activeTab === "glossary" && (
+          <>
+            {dpdSearchedTerm.length > 0 && !dpdLoading && (
+              <View style={{ marginBottom: spacing.md }}>
+                <Text style={[styles.dpdSectionLabel, { color: colors.textSecondary }]}>
+                  DIGITAL PĀLI DICTIONARY ({dpdResults.length} MATCHES)
+                </Text>
+                {dpdResults.length === 0 ? (
+                  <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+                    <Text style={[styles.promptText, { color: colors.textSecondary }]}>
+                      No DPD entries found for &quot;{dpdSearchedTerm}&quot; (or offline without cache/DB).
                     </Text>
-                  </Pressable>
+                  </View>
+                ) : (
+                  dpdResults.map((entry, idx) => (
+                    <View
+                      key={`${entry.headword}-${idx}`}
+                      style={[
+                        styles.card,
+                        { backgroundColor: colors.card, borderColor: colors.cardBorder },
+                      ]}
+                    >
+                      <View style={styles.cardHeaderRow}>
+                        <Text style={[styles.cardTitle, { color: colors.textPali, flex: 1 }]}>
+                          {entry.headword}{" "}
+                          {entry.pos ? (
+                            <Text style={{ fontSize: 13, color: colors.textTertiary, fontWeight: "500" }}>
+                              ({entry.pos})
+                            </Text>
+                          ) : null}
+                        </Text>
+                        <View style={[styles.suttaChip, { backgroundColor: colors.surfaceVariant }]}>
+                          <Text style={[styles.suttaChipText, { color: colors.textSecondary }]}>
+                            {entry.source === "offline-db" ? "Offline DB" : entry.source === "cache" ? "Cached" : "DPD API"}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={[styles.glossaryMeaning, { color: colors.textPrimary, marginTop: 4 }]}>
+                        {entry.meaning}
+                      </Text>
+                      {entry.detail && (
+                        <Text style={[styles.promptText, { color: colors.textSecondary, marginTop: 4 }]}>
+                          {entry.detail}
+                        </Text>
+                      )}
+                    </View>
+                  ))
                 )}
+                <Text style={{ fontSize: 11, color: colors.textTertiary, marginBottom: spacing.sm }}>
+                  Source: Digital Pāḷi Dictionary (CC BY-NC-SA 4.0)
+                </Text>
               </View>
-              <Text style={[styles.promptText, { color: colors.textSecondary, marginTop: spacing.xs }]}>
-                {entry.detail}
-              </Text>
-            </View>
-          ))}
+            )}
+            {filteredGlossary.map((entry) => (
+              <View
+                key={entry.term}
+                style={[
+                  styles.card,
+                  { backgroundColor: colors.card, borderColor: colors.cardBorder },
+                ]}
+              >
+                <View style={styles.cardHeaderRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.cardTitle, { color: colors.textPali }]}>
+                      {entry.term}
+                    </Text>
+                    <Text style={[styles.glossaryMeaning, { color: colors.textPrimary }]}>
+                      {entry.meaning}
+                    </Text>
+                  </View>
+                  {entry.suttaUid && (
+                    <Pressable
+                      onPress={() => openSutta(entry.suttaUid!, entry.term)}
+                      style={[styles.suttaChip, { backgroundColor: colors.primary + "15" }]}
+                    >
+                      <Text style={[styles.suttaChipText, { color: colors.primary }]}>
+                        {entry.suttaRef}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+                <Text style={[styles.promptText, { color: colors.textSecondary, marginTop: spacing.xs }]}>
+                  {entry.detail}
+                </Text>
+              </View>
+            ))}
+          </>
+        )}
       </ScrollView>
     </View>
   );
@@ -432,4 +529,21 @@ const styles = StyleSheet.create({
   promptHeading: { fontSize: 14, fontWeight: "600" },
   promptPali: { fontSize: 13, fontStyle: "italic", marginTop: 2 },
   promptText: { fontSize: 13, lineHeight: 19, marginTop: 2 },
+  dpdSearchBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+  },
+  dpdSearchBtnText: { fontSize: 13, fontWeight: "600" },
+  dpdSectionLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+    marginBottom: spacing.sm,
+  },
 });

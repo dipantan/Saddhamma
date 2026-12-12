@@ -28,11 +28,15 @@ export default function UposathaScreen() {
     reminderEnabled: false,
     hour: 7,
     minute: 0,
+    convention: "theravada",
   });
   const [preceptTab, setPreceptTab] = useState<"5" | "8">("5");
 
   const phaseInfo = useMemo(() => getLunarPhaseInfo(new Date()), []);
-  const upcomingDays = useMemo(() => getUpcomingUposathaDays(8, new Date()), []);
+  const upcomingDays = useMemo(
+    () => getUpcomingUposathaDays(8, new Date(), settings.convention),
+    [settings.convention]
+  );
   const todayKey = useMemo(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -132,6 +136,41 @@ export default function UposathaScreen() {
         </View>
       </View>
 
+      {/* Calendar Convention Toggle */}
+      <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+        CALENDAR RECKONING
+      </Text>
+      <View style={[styles.toggleRow, { backgroundColor: colors.surfaceVariant }]}>
+        {(
+          [
+            { key: "theravada", label: "Theravāda Pakkha" },
+            { key: "astronomical", label: "Astronomical Phases" },
+          ] as const
+        ).map((opt) => {
+          const active = settings.convention === opt.key;
+          return (
+            <Pressable
+              key={opt.key}
+              onPress={async () => {
+                const next = { ...settings, convention: opt.key };
+                setSettings(next);
+                await saveUposathaSettings(next);
+              }}
+              style={[styles.toggleBtn, active && { backgroundColor: colors.surface }]}
+            >
+              <Text
+                style={[
+                  styles.toggleText,
+                  { color: active ? colors.primary : colors.textSecondary },
+                ]}
+              >
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       {/* Upcoming Uposatha Days */}
       <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
         UPCOMING OBSERVANCE DAYS
@@ -139,7 +178,7 @@ export default function UposathaScreen() {
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder, paddingVertical: spacing.xs }]}>
         {upcomingDays.map((day, idx) => (
           <View
-            key={day.dateKey}
+            key={`${day.dateKey}-${day.phase}`}
             style={[
               styles.dayRow,
               idx < upcomingDays.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.divider },
@@ -150,19 +189,38 @@ export default function UposathaScreen() {
                 <Text style={[styles.dayPhase, { color: colors.textPrimary }]}>
                   {day.phase}
                 </Text>
-                {day.isMajor && (
-                  <View style={[styles.majorPill, { backgroundColor: colors.primary + "18" }]}>
-                    <Text style={[styles.majorPillText, { color: colors.primary }]}>Major</Text>
-                  </View>
-                )}
+                <View
+                  style={[
+                    styles.majorPill,
+                    {
+                      backgroundColor: day.isMajor
+                        ? colors.primary + "18"
+                        : colors.surfaceVariant,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.majorPillText,
+                      { color: day.isMajor ? colors.primary : colors.textSecondary },
+                    ]}
+                  >
+                    {day.isMajor ? "Major Uposatha" : "Aṭṭhamī / Quarter"}
+                  </Text>
+                </View>
               </View>
-              <Text style={[styles.dayPali, { color: colors.textPali }]}>{day.paliName}</Text>
+              <Text style={[styles.dayPali, { color: colors.textPali }]}>
+                {day.paliName} • {day.lunarDayLabel}
+              </Text>
             </View>
             <Text style={[styles.dayDate, { color: colors.textSecondary }]}>
               {formatDate(day)}
             </Text>
           </View>
         ))}
+        <Text style={{ fontSize: 11, color: colors.textTertiary, paddingVertical: spacing.sm, lineHeight: 16 }}>
+          Major Uposatha days fall on Full Moon (Pañcadasī) and New Moon (Cātuddasī/Pañcadasī). Quarter/Aṭṭhamī dates can differ by 1 day between astronomical timestamps and traditional Theravāda lunar-day reckoning.
+        </Text>
       </View>
 
       {/* Precepts Guide (5 vs 8) */}

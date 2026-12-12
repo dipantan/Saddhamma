@@ -15,6 +15,7 @@ import {
   toggleBookmark,
 } from "@/services/DataService";
 import { findMatchingPaliTerms } from "@/data/practiceData";
+import { DpdEntry, lookupDpd } from "@/services/DpdService";
 import { radius, spacing, useTheme } from "@/theme";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
@@ -22,6 +23,7 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Speech from "expo-speech";
 import {
+  ActivityIndicator,
   Alert,
   BackHandler,
   FlatList,
@@ -167,6 +169,23 @@ export default function ReaderScreen() {
   const [selectedVoice, setSelectedVoice] = useState<Speech.Voice | null>(null);
   const [isVoicesModalVisible, setIsVoicesModalVisible] = useState(false);
   const [isTtsSettingsVisible, setIsTtsSettingsVisible] = useState(false);
+  const [dpdLookupWord, setDpdLookupWord] = useState<string | null>(null);
+  const [dpdEntries, setDpdEntries] = useState<DpdEntry[]>([]);
+  const [dpdLoading, setDpdLoading] = useState(false);
+
+  const handleOpenDpdLookup = useCallback(async (word: string) => {
+    const clean = word.replace(/[.,;:!?()'"“”‘’—–-]/g, "").trim();
+    if (!clean) return;
+    setActiveSegmentId(null);
+    setDpdLookupWord(clean);
+    setDpdLoading(true);
+    try {
+      const res = await lookupDpd(clean);
+      setDpdEntries(res.entries);
+    } finally {
+      setDpdLoading(false);
+    }
+  }, []);
 
   const resolvedRootLang = useMemo(() => {
     if (data?.root_lang) return data.root_lang;
@@ -941,6 +960,73 @@ export default function ReaderScreen() {
       />
       )}
 
+      {dpdLookupWord && (
+        <Modal
+          visible={true}
+          transparent={true}
+          animationType="slide"
+          onRequestClose={() => setDpdLookupWord(null)}
+        >
+          <Pressable style={styles.sheetOverlay} onPress={() => setDpdLookupWord(null)}>
+            <Pressable style={[styles.sheetContent, { backgroundColor: colors.surface, paddingBottom: Math.max(insets.bottom + spacing.md, spacing.xl) }]}>
+              <View style={styles.sheetHeader}>
+                <Text style={[styles.sheetTitle, { color: colors.textPali }]}>
+                  DPD: {dpdLookupWord}
+                </Text>
+                <Pressable onPress={() => setDpdLookupWord(null)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                  <Ionicons name="close" size={24} color={colors.textSecondary} />
+                </Pressable>
+              </View>
+              <ScrollView style={{ maxHeight: 340, marginVertical: spacing.sm }}>
+                {dpdLoading ? (
+                  <View style={{ paddingVertical: spacing.xl, alignItems: "center" }}>
+                    <ActivityIndicator color={colors.primary} />
+                    <Text style={{ color: colors.textSecondary, marginTop: spacing.sm, fontSize: 13 }}>
+                      Looking up in Digital Pāli Dictionary…
+                    </Text>
+                  </View>
+                ) : dpdEntries.length === 0 ? (
+                  <Text style={{ color: colors.textSecondary, fontSize: 14, paddingVertical: spacing.md }}>
+                    No DPD entry found for &quot;{dpdLookupWord}&quot; (or offline without cached/downloaded DPD).
+                  </Text>
+                ) : (
+                  dpdEntries.map((entry, idx) => (
+                    <View
+                      key={`${entry.headword}-${idx}`}
+                      style={{
+                        paddingVertical: spacing.sm,
+                        borderBottomWidth: idx < dpdEntries.length - 1 ? 1 : 0,
+                        borderBottomColor: colors.divider,
+                      }}
+                    >
+                      <Text style={{ fontSize: 15, fontWeight: "700", color: colors.textPali }}>
+                        {entry.headword}{" "}
+                        {entry.pos ? (
+                          <Text style={{ fontSize: 12, fontWeight: "500", color: colors.textTertiary }}>
+                            ({entry.pos})
+                          </Text>
+                        ) : null}
+                      </Text>
+                      <Text style={{ fontSize: 14, color: colors.textPrimary, marginTop: 2 }}>
+                        {entry.meaning}
+                      </Text>
+                      {entry.detail && (
+                        <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 2 }}>
+                          {entry.detail}
+                        </Text>
+                      )}
+                    </View>
+                  ))
+                )}
+              </ScrollView>
+              <Text style={{ fontSize: 11, color: colors.textTertiary }}>
+                Source: Digital Pāḷi Dictionary (CC BY-NC-SA 4.0)
+              </Text>
+            </Pressable>
+          </Pressable>
+        </Modal>
+      )}
+
       {selectedComment && (
         <Modal
           visible={true}
@@ -956,11 +1042,14 @@ export default function ReaderScreen() {
                   <Ionicons name="close" size={24} color={colors.textSecondary} />
                 </Pressable>
               </View>
-              <View style={{ maxHeight: 300, marginVertical: spacing.md }}>
-                <Text style={[styles.commentText, { color: colors.textPrimary, fontSize: Math.max(13, fontSize - 1) }]}>
+              <ScrollView
+                style={{ maxHeight: 360, marginVertical: spacing.md }}
+                showsVerticalScrollIndicator={true}
+              >
+                <Text selectable style={[styles.commentText, { color: colors.textPrimary, fontSize: Math.max(13, fontSize - 1) }]}>
                   {stripHtml(selectedComment)}
                 </Text>
-              </View>
+              </ScrollView>
             </Pressable>
           </Pressable>
         </Modal>
@@ -1049,6 +1138,45 @@ export default function ReaderScreen() {
                         >
                           <Text style={{ fontSize: 12, fontWeight: "700", color: colors.textPali }}>
                             {t.term} · {t.meaning}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  </View>
+                );
+              })()}
+
+              {(() => {
+                const paliWords = Array.from(
+                  new Set(
+                    stripHtml(data?.root_text?.[activeSegmentId] || "")
+                      .split(/[\s,.;:!?()'"“”‘’—–-]+/)
+                      .map((w) => w.trim())
+                      .filter((w) => w.length >= 3)
+                  )
+                ).slice(0, 12);
+                if (paliWords.length === 0) return null;
+                return (
+                  <View style={{ marginBottom: spacing.md }}>
+                    <Text style={[styles.sheetSubLabel, { color: colors.textSecondary, marginTop: spacing.xs }]}>
+                      TAP WORD FOR DPD DICTIONARY
+                    </Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.xs }}>
+                      {paliWords.map((word) => (
+                        <Pressable
+                          key={word}
+                          onPress={() => handleOpenDpdLookup(word)}
+                          style={{
+                            paddingHorizontal: spacing.sm,
+                            paddingVertical: 5,
+                            borderRadius: radius.md,
+                            borderWidth: 1,
+                            borderColor: colors.cardBorder,
+                            backgroundColor: colors.background,
+                          }}
+                        >
+                          <Text style={{ fontSize: 12, color: colors.primary, fontWeight: "600" }}>
+                            {word}
                           </Text>
                         </Pressable>
                       ))}
