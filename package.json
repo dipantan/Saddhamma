@@ -55,7 +55,16 @@
     "build:preview:local": "eas build --profile preview --platform android --local",
     "update:preview": "eas update --channel preview --message",
     "release": "node ./scripts/publish-release.js",
-    "build:release": "yarn build:preview && yarn release"
+    "build:release": "yarn build:preview && yarn release",
+    "build:aab": "eas build --profile production --platform android",
+    "submit:internal": "eas submit --platform android --profile internal",
+    "submit:closed": "eas submit --platform android --profile closed",
+    "submit:open": "eas submit --platform android --profile open",
+    "submit:prod": "eas submit --platform android --profile production",
+    "deploy:internal": "eas build --profile production --platform android --auto-submit-with-profile=internal",
+    "deploy:closed": "eas build --profile production --platform android --auto-submit-with-profile=closed",
+    "deploy:open": "eas build --profile production --platform android --auto-submit-with-profile=open",
+    "deploy:prod": "eas build --profile production --platform android --auto-submit-with-profile=production"
   },
   "private": true
 }

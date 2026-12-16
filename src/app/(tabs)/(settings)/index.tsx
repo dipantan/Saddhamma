@@ -24,6 +24,7 @@ import {
   removeOfflineDpd,
   type OfflineDpdStatus,
 } from "@/services/DpdService";
+import { loadRetreatMode, saveRetreatMode } from "@/services/PracticeJournalService";
 import { radius, spacing, useTheme, type ThemeMode } from "@/theme";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
@@ -78,6 +79,7 @@ export default function SettingsScreen() {
   const [dpdStatus, setDpdStatus] = useState<OfflineDpdStatus>({ installed: false });
   const [isDownloadingDpd, setIsDownloadingDpd] = useState(false);
   const [dpdProgressMsg, setDpdProgressMsg] = useState("");
+  const [retreatMode, setRetreatMode] = useState(false);
   const [reminderHour, setReminderHour] = useState(9);
   const [reminderMinute, setReminderMinute] = useState(0);
   const [reminderFrequency, setReminderFrequency] = useState<"once" | "daily" | "weekly">("daily");
@@ -245,10 +247,24 @@ export default function SettingsScreen() {
     getOfflineDpdStatus().then((status) => {
       if (isMounted) setDpdStatus(status);
     });
+    loadRetreatMode().then((enabled) => {
+      if (isMounted) setRetreatMode(enabled);
+    });
     return () => {
       isMounted = false;
     };
   }, []);
+
+  const handleToggleRetreatMode = async (enabled: boolean) => {
+    setRetreatMode(enabled);
+    await saveRetreatMode(enabled);
+    if (enabled) {
+      await Notifications.cancelAllScheduledNotificationsAsync();
+    } else {
+      await syncSuttaReminders();
+      await saveMindfulnessBellSettings(bellSettings);
+    }
+  };
 
   const handleDownloadDpd = () => {
     if (isDownloadingDpd) return;
@@ -557,6 +573,20 @@ export default function SettingsScreen() {
             setShowBellModal(true);
           },
         })}
+        <View style={[styles.row, { backgroundColor: colors.card, borderBottomColor: colors.divider }]}>
+          <View style={styles.rowLead}>
+            <Ionicons name="leaf-outline" size={22} color={colors.primary} />
+            <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
+              Silent Retreat Mode
+            </Text>
+          </View>
+          <Switch
+            value={retreatMode}
+            onValueChange={handleToggleRetreatMode}
+            trackColor={{ false: colors.divider, true: colors.primary + "60" }}
+            thumbColor={retreatMode ? colors.primary : colors.textTertiary}
+          />
+        </View>
       </View>
 
       <SectionHeader

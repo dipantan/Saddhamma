@@ -1,4 +1,4 @@
-import { LoadingState } from "@/components";
+import { ColorPickerModal, LoadingState } from "@/components";
 import {
   addReadingLog,
   checkBookmark,
@@ -169,6 +169,9 @@ export default function ReaderScreen() {
   const [selectedVoice, setSelectedVoice] = useState<Speech.Voice | null>(null);
   const [isVoicesModalVisible, setIsVoicesModalVisible] = useState(false);
   const [isTtsSettingsVisible, setIsTtsSettingsVisible] = useState(false);
+  const [isMemorizeMode, setIsMemorizeMode] = useState(false);
+  const [revealedSegments, setRevealedSegments] = useState<Record<string, boolean>>({});
+  const [customColorTargetSegId, setCustomColorTargetSegId] = useState<string | null>(null);
   const [dpdLookupWord, setDpdLookupWord] = useState<string | null>(null);
   const [dpdEntries, setDpdEntries] = useState<DpdEntry[]>([]);
   const [dpdLoading, setDpdLoading] = useState(false);
@@ -765,9 +768,16 @@ export default function ReaderScreen() {
         onSegmentPress={setActiveSegmentId}
         authorUid={data?.author_uid}
         isPlaying={item.segId === currentPlayingSegId}
+        isMasked={isMemorizeMode && !revealedSegments[item.segId]}
+        onToggleReveal={() =>
+          setRevealedSegments((prev) => ({
+            ...prev,
+            [item.segId]: !prev[item.segId],
+          }))
+        }
       />
     ),
-    [data, colors, fontSize, showPali, showTranslation, showSegments, showComments, hasTranslation, isRootScriptAllowed, userAnnotations, userNotes, currentPlayingSegId],
+    [data, colors, fontSize, showPali, showTranslation, showSegments, showComments, hasTranslation, isRootScriptAllowed, userAnnotations, userNotes, currentPlayingSegId, isMemorizeMode, revealedSegments],
   );
 
   return (
@@ -960,6 +970,31 @@ export default function ReaderScreen() {
       />
       )}
 
+      <ColorPickerModal
+        visible={Boolean(customColorTargetSegId)}
+        initialColor={
+          customColorTargetSegId && userAnnotations[customColorTargetSegId]?.color?.startsWith("#")
+            ? userAnnotations[customColorTargetSegId].color
+            : "#FFB300"
+        }
+        onClose={() => setCustomColorTargetSegId(null)}
+        onSelectColor={async (hexColor) => {
+          if (!customColorTargetSegId) return;
+          try {
+            const updated = await saveSegmentAnnotation(
+              customColorTargetSegId,
+              hexColor,
+              userAnnotations[customColorTargetSegId]?.note || userNotes[customColorTargetSegId]
+            );
+            setUserAnnotations(updated);
+          } catch (err) {
+            console.error("Error saving custom color annotation:", err);
+          } finally {
+            setCustomColorTargetSegId(null);
+          }
+        }}
+      />
+
       {dpdLookupWord && (
         <Modal
           visible={true}
@@ -1097,7 +1132,7 @@ export default function ReaderScreen() {
                       ]}
                       onPress={async () => {
                         try {
-                          const updated = await saveSegmentAnnotation(activeSegmentId, item.id as "yellow" | "green" | "blue" | "purple", userAnnotations[activeSegmentId]?.note || userNotes[activeSegmentId]);
+                          const updated = await saveSegmentAnnotation(activeSegmentId, item.id, userAnnotations[activeSegmentId]?.note || userNotes[activeSegmentId]);
                           setUserAnnotations(updated);
                         } catch (err) {
                           console.error("Error saving annotation:", err);
@@ -1111,6 +1146,27 @@ export default function ReaderScreen() {
                     </Pressable>
                   );
                 })}
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.colorChip,
+                    {
+                      backgroundColor: colors.surfaceVariant,
+                      opacity: pressed ? 0.7 : 1,
+                      flexDirection: "row",
+                      gap: 4,
+                      borderWidth: 1,
+                      borderColor: colors.primary,
+                    },
+                  ]}
+                  onPress={() => {
+                    const segId = activeSegmentId;
+                    setActiveSegmentId(null);
+                    setCustomColorTargetSegId(segId);
+                  }}
+                >
+                  <Ionicons name="color-palette-outline" size={14} color={colors.primary} />
+                  <Text style={[styles.colorChipText, { color: colors.primary }]}>Custom</Text>
+                </Pressable>
               </View>
 
               <Text style={[styles.sheetSubLabel, { color: colors.textSecondary, marginTop: spacing.sm }]}>ACTIONS</Text>
@@ -1453,6 +1509,27 @@ export default function ReaderScreen() {
 
                 <View style={[styles.dividerLine, { backgroundColor: colors.divider }]} />
 
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.menuOptionRow,
+                    { opacity: pressed ? 0.7 : 1 },
+                  ]}
+                  onPress={() => {
+                    setIsMemorizeMode((prev) => !prev);
+                    setRevealedSegments({});
+                  }}
+                >
+                  <Ionicons
+                    name={isMemorizeMode ? "eye-off" : "eye-outline"}
+                    size={20}
+                    color={isMemorizeMode ? colors.primary : colors.textTertiary}
+                    style={{ marginRight: 12 }}
+                  />
+                  <Text style={[styles.menuOptionText, { color: colors.textPrimary }]}>
+                    Memorize Mode (Tap to Reveal)
+                  </Text>
+                </Pressable>
+
                 {/* Toggles */}
                 <Text style={[styles.sheetSubLabel, { color: colors.textSecondary }]}>VIEW OPTIONS</Text>
                 <Pressable
@@ -1482,6 +1559,27 @@ export default function ReaderScreen() {
                 </Pressable>
 
                 <View style={[styles.dividerLine, { backgroundColor: colors.divider }]} />
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.menuOptionRow,
+                    { opacity: pressed ? 0.7 : 1 },
+                  ]}
+                  onPress={() => {
+                    setIsMemorizeMode((prev) => !prev);
+                    setRevealedSegments({});
+                  }}
+                >
+                  <Ionicons
+                    name={isMemorizeMode ? "eye-off" : "eye-outline"}
+                    size={20}
+                    color={isMemorizeMode ? colors.primary : colors.textTertiary}
+                    style={{ marginRight: 12 }}
+                  />
+                  <Text style={[styles.menuOptionText, { color: colors.textPrimary }]}>
+                    Memorize Mode (Tap to Reveal)
+                  </Text>
+                </Pressable>
 
                 {/* Sutta Actions */}
                 <Pressable
@@ -1515,6 +1613,27 @@ export default function ReaderScreen() {
                 </Pressable>
 
                 <View style={[styles.dividerLine, { backgroundColor: colors.divider }]} />
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.menuOptionRow,
+                    { opacity: pressed ? 0.7 : 1 },
+                  ]}
+                  onPress={() => {
+                    setIsMemorizeMode((prev) => !prev);
+                    setRevealedSegments({});
+                  }}
+                >
+                  <Ionicons
+                    name={isMemorizeMode ? "eye-off" : "eye-outline"}
+                    size={20}
+                    color={isMemorizeMode ? colors.primary : colors.textTertiary}
+                    style={{ marginRight: 12 }}
+                  />
+                  <Text style={[styles.menuOptionText, { color: colors.textPrimary }]}>
+                    Memorize Mode (Tap to Reveal)
+                  </Text>
+                </Pressable>
 
                 {/* Font Size */}
                 <Text style={[styles.sheetSubLabel, { color: colors.textSecondary }]}>FONT SIZE</Text>
@@ -1790,6 +1909,8 @@ interface SegmentItemProps {
   onSegmentPress: (segId: string) => void;
   authorUid?: string;
   isPlaying?: boolean;
+  isMasked?: boolean;
+  onToggleReveal?: () => void;
 }
 
 const SegmentItem = React.memo(
@@ -1810,6 +1931,8 @@ const SegmentItem = React.memo(
     onSegmentPress,
     authorUid,
     isPlaying = false,
+    isMasked = false,
+    onToggleReveal,
   }: SegmentItemProps) => {
     const [isNoteExpanded, setIsNoteExpanded] = useState(false);
     const isLegacy = segId.includes(":legacy:");
@@ -1847,6 +1970,29 @@ const SegmentItem = React.memo(
     const displayTrans = showTranslation ? trans : undefined;
 
     if (!displayTrans && (!showPali || !root)) return null;
+
+    if (!isHeader && isMasked) {
+      return (
+        <Pressable
+          onPress={onToggleReveal}
+          style={{
+            marginVertical: spacing.xs,
+            paddingVertical: spacing.md,
+            paddingHorizontal: spacing.md,
+            borderRadius: radius.md,
+            backgroundColor: colors.surfaceVariant,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <Text style={{ fontSize: 13, fontWeight: "600", color: colors.textSecondary }}>
+            {showSegments && segmentNum ? `${segmentNum} • ` : ""}Tap to reveal line
+          </Text>
+          <Ionicons name="eye-outline" size={16} color={colors.textTertiary} />
+        </Pressable>
+      );
+    }
 
     if (isHeader) {
       return (
@@ -1942,6 +2088,9 @@ const SegmentItem = React.memo(
     const isDuplicate = isDuplicateText(root, displayTrans);
 
     const getHighlightBg = (colorName?: string) => {
+      if (colorName?.startsWith("#") && /^#[0-9a-fA-F]{6}$/.test(colorName)) {
+        return `${colorName}${isDark ? "2B" : "1F"}`;
+      }
       switch (colorName) {
         case "green": return isDark ? "#0D3316" : "#E8F5E9";
         case "blue": return isDark ? "#0A243A" : "#E3F2FD";
@@ -1952,6 +2101,9 @@ const SegmentItem = React.memo(
     };
 
     const getHighlightAccent = (colorName?: string) => {
+      if (colorName?.startsWith("#") && /^#[0-9a-fA-F]{6}$/.test(colorName)) {
+        return colorName;
+      }
       switch (colorName) {
         case "green": return "#4CAF50";
         case "blue": return "#2196F3";
@@ -2325,12 +2477,15 @@ const styles = StyleSheet.create({
   },
   colorPaletteRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: spacing.sm,
     marginBottom: spacing.md,
   },
   colorChip: {
-    flex: 1,
+    minWidth: "28%",
+    flexGrow: 1,
     paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm,
     borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",

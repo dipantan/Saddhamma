@@ -28,6 +28,14 @@ const SERIF_FONT = Platform.select({
 
 const PRESETS = [5, 10, 15, 20, 30, 45, 60];
 
+const MEDITATION_THEMES = [
+  { id: "anapanasati", label: "Ānāpānasati", prompt: "Mindfulness of in-and-out breathing (MN 118)" },
+  { id: "metta", label: "Mettā", prompt: "Boundless goodwill toward all beings (Snp 1.8)" },
+  { id: "kayagatasati", label: "Kāyagatāsati", prompt: "Steady awareness of body and posture (MN 119)" },
+  { id: "anicca", label: "Anicca", prompt: "Observing arising and passing away (SN 22.59)" },
+  { id: "upekkha", label: "Upekkhā", prompt: "Balanced, non-reactive equanimity" },
+] as const;
+
 export default function MeditationTimerScreen() {
   const { colors } = useTheme();
   const router = useRouter();
@@ -48,6 +56,9 @@ export default function MeditationTimerScreen() {
   const [intervalMinutes, setIntervalMinutes] = useState(0);
   const [settleDelayEnabled, setSettleDelayEnabled] = useState(false);
   const [settleRemaining, setSettleRemaining] = useState(0);
+  const [selectedThemeId, setSelectedThemeId] = useState<string>("anapanasati");
+  const activeTheme =
+    MEDITATION_THEMES.find((t) => t.id === selectedThemeId) || MEDITATION_THEMES[0];
 
   // References
   const timerRef = useRef<any>(null);
@@ -444,6 +455,43 @@ export default function MeditationTimerScreen() {
             </View>
           </View>
 
+          {/* Meditation Theme Selector */}
+          <View style={{ width: "100%", marginBottom: spacing.md }}>
+            <Text style={[styles.bellSettingDesc, { color: colors.textSecondary, marginBottom: spacing.xs, textAlign: "center" }]}>
+              {activeTheme.prompt}
+            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: spacing.xs }}>
+              {MEDITATION_THEMES.map((theme) => {
+                const active = selectedThemeId === theme.id;
+                return (
+                  <Pressable
+                    key={theme.id}
+                    onPress={() => setSelectedThemeId(theme.id)}
+                    style={[
+                      styles.intervalChip,
+                      {
+                        paddingHorizontal: spacing.md,
+                        backgroundColor: active ? colors.primary + "22" : colors.surfaceVariant,
+                        borderWidth: active ? 1 : 0,
+                        borderColor: colors.primary,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: "600",
+                        color: active ? colors.primary : colors.textSecondary,
+                      }}
+                    >
+                      {theme.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
           {/* Start Button */}
           <Pressable
             style={({ pressed }) => [
@@ -460,6 +508,14 @@ export default function MeditationTimerScreen() {
       ) : (
         // Active Timer Mode
         <View style={styles.activeContainer}>
+          <View style={{ alignItems: "center", marginBottom: spacing.md }}>
+            <Text style={{ fontSize: 13, fontWeight: "700", color: colors.primary, letterSpacing: 0.6 }}>
+              {activeTheme.label.toUpperCase()}
+            </Text>
+            <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 2 }}>
+              {activeTheme.prompt}
+            </Text>
+          </View>
           {/* Animated pulsing breathing guide */}
           <View style={styles.animationWrapper}>
             <Animated.View

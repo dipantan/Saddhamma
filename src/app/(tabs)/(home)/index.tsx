@@ -1,4 +1,5 @@
 import { getRootCategories, isDataReady, getDailySutta, getReadingLogs, type ReadingLog } from "@/services/DataService";
+import { loadRetreatMode, saveRetreatMode } from "@/services/PracticeJournalService";
 import { checkForUpdates, syncData } from "@/services/SyncService";
 import { useTheme } from "@/theme/ThemeContext";
 import { radius, spacing } from "@/theme/tokens";
@@ -38,12 +39,16 @@ export default function HomeScreen() {
   const [isLoadingCategories, setIsLoadingCategories] = useState(false);
   const [dailySutta, setDailySutta] = useState<{ uid: string; title: string; acronym?: string } | null>(null);
   const [recentSutta, setRecentSutta] = useState<ReadingLog | null>(null);
+  const [isRetreatMode, setIsRetreatMode] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
       let isMounted = true;
-      getReadingLogs().then((logs) => {
-        if (isMounted) setRecentSutta(logs[0] ?? null);
+      Promise.all([getReadingLogs(), loadRetreatMode()]).then(([logs, retreat]) => {
+        if (isMounted) {
+          setRecentSutta(logs[0] ?? null);
+          setIsRetreatMode(retreat);
+        }
       });
       return () => {
         isMounted = false;
@@ -190,8 +195,42 @@ export default function HomeScreen() {
               )}
             </View>
 
+            {/* Silent Retreat Mode Banner */}
+            {isRetreatMode && (
+              <View
+                style={[
+                  styles.dhammaBannerCard,
+                  {
+                    backgroundColor: colors.primary + "12",
+                    borderColor: colors.primary + "40",
+                    marginBottom: spacing.md,
+                    marginTop: 0,
+                  },
+                ]}
+              >
+                <Ionicons name="leaf-outline" size={20} color={colors.primary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.companionTitle, { color: colors.primary }]}>
+                    Silent Retreat Mode Active
+                  </Text>
+                  <Text style={[styles.companionSub, { color: colors.textSecondary }]}>
+                    Focused on practice, chanting & daily study
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={async () => {
+                    await saveRetreatMode(false);
+                    setIsRetreatMode(false);
+                  }}
+                  style={[styles.uidBadge, { backgroundColor: colors.surface }]}
+                >
+                  <Text style={[styles.uidBadgeText, { color: colors.primary }]}>Exit</Text>
+                </Pressable>
+              </View>
+            )}
+
             {/* Continue Reading Card */}
-            {recentSutta && (
+            {!isRetreatMode && recentSutta && (
               <Pressable
                 style={({ pressed }) => [
                   styles.dhammaBannerCard,
@@ -367,21 +406,48 @@ export default function HomeScreen() {
                   opacity: pressed ? 0.7 : 1,
                 },
               ]}
-              onPress={() => router.push("/(content)/dhamma" as any)}
+              onPress={() => router.push("/(content)/review" as any)}
             >
-              <View style={[styles.companionIconBg, { backgroundColor: colors.primary + "15", marginBottom: 0 }]}>
-                <Ionicons name="compass-outline" size={20} color={colors.primary} />
+              <View style={[styles.companionIconBg, { backgroundColor: colors.accent + "15", marginBottom: 0 }]}>
+                <Ionicons name="journal-outline" size={20} color={colors.accent} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.companionTitle, { color: colors.textPrimary }]}>
-                  Dhamma, Contemplations & Pāli Glossary
+                  Evening Review (Paccavekkhaṇa)
                 </Text>
                 <Text style={[styles.companionSub, { color: colors.textSecondary }]}>
-                  Brahmavihāras, Five Reflections, Core Frameworks & Terms
+                  Nightly reflection on body, speech & mind (MN 61)
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
             </Pressable>
+
+            {!isRetreatMode && (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.dhammaBannerCard,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: colors.cardBorder,
+                    opacity: pressed ? 0.7 : 1,
+                  },
+                ]}
+                onPress={() => router.push("/(content)/dhamma" as any)}
+              >
+                <View style={[styles.companionIconBg, { backgroundColor: colors.primary + "15", marginBottom: 0 }]}>
+                  <Ionicons name="compass-outline" size={20} color={colors.primary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.companionTitle, { color: colors.textPrimary }]}>
+                    Dhamma, Contemplations & Pāli Glossary
+                  </Text>
+                  <Text style={[styles.companionSub, { color: colors.textSecondary }]}>
+                    Study Paths, Reflections, Frameworks & DPD Lookup
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
+              </Pressable>
+            )}
           </View>
         }
         contentContainerStyle={styles.listContent}

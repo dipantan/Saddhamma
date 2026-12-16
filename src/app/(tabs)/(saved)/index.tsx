@@ -24,14 +24,19 @@ import {
 } from "react-native";
 
 type SavedTab = "bookmarks" | "highlights" | "notes";
-type HighlightColorFilter = "all" | "yellow" | "green" | "blue" | "purple";
+type HighlightColorFilter = "all" | "yellow" | "green" | "blue" | "purple" | "custom";
 
-const HIGHLIGHT_HEX: Record<SegmentAnnotation["color"], string> = {
+const HIGHLIGHT_HEX: Record<string, string> = {
   yellow: "#FFB300",
   green: "#4CAF50",
   blue: "#2196F3",
   purple: "#9C27B0",
 };
+
+function resolveHighlightHex(color: string): string {
+  if (color.startsWith("#")) return color;
+  return HIGHLIGHT_HEX[color] || "#FFB300";
+}
 
 export default function BookmarksScreen() {
   const { colors } = useTheme();
@@ -113,7 +118,11 @@ export default function BookmarksScreen() {
   const filteredHighlights = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return annotations.filter((a) => {
-      if (colorFilter !== "all" && a.color !== colorFilter) return false;
+      if (colorFilter === "custom") {
+        if (!a.color.startsWith("#")) return false;
+      } else if (colorFilter !== "all" && a.color !== colorFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         a.segId.toLowerCase().includes(q) ||
@@ -218,7 +227,7 @@ export default function BookmarksScreen() {
 
           {activeTab === "highlights" && (
             <View style={styles.colorFilterRow}>
-              {(["all", "yellow", "green", "blue", "purple"] as const).map((c) => {
+              {(["all", "yellow", "green", "blue", "purple", "custom"] as const).map((c) => {
                 const active = colorFilter === c;
                 return (
                   <Pressable
@@ -231,11 +240,11 @@ export default function BookmarksScreen() {
                       },
                     ]}
                   >
-                    {c !== "all" && (
+                    {c !== "all" && c !== "custom" && (
                       <View
                         style={[
                           styles.colorDot,
-                          { backgroundColor: HIGHLIGHT_HEX[c] },
+                          { backgroundColor: resolveHighlightHex(c) },
                         ]}
                       />
                     )}
@@ -344,7 +353,7 @@ export default function BookmarksScreen() {
                       backgroundColor: colors.card,
                       borderColor: colors.cardBorder,
                       borderLeftWidth: 4,
-                      borderLeftColor: HIGHLIGHT_HEX[item.color],
+                      borderLeftColor: resolveHighlightHex(item.color),
                       opacity: pressed ? 0.75 : 1,
                     },
                   ]}

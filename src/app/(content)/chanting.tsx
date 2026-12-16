@@ -27,6 +27,12 @@ export default function ChantingScreen() {
   const [selectedCategory, setSelectedCategory] = useState<"All" | ChantItem["category"]>("All");
   const [expandedId, setExpandedId] = useState<string | null>("namakkara");
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [memorizeMode, setMemorizeMode] = useState(false);
+  const [revealedVerses, setRevealedVerses] = useState<Record<string, boolean>>({});
+
+  const toggleRevealVerse = (key: string) => {
+    setRevealedVerses((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   useEffect(() => {
     return () => {
@@ -155,6 +161,31 @@ export default function ChantingScreen() {
                       </Text>
                     </Pressable>
 
+                    <Pressable
+                      onPress={() => {
+                        setMemorizeMode((prev) => !prev);
+                        setRevealedVerses({});
+                      }}
+                      style={[
+                        styles.actionBtn,
+                        { backgroundColor: memorizeMode ? colors.primary + "22" : colors.surfaceVariant },
+                      ]}
+                    >
+                      <Ionicons
+                        name={memorizeMode ? "eye-off-outline" : "eye-outline"}
+                        size={16}
+                        color={memorizeMode ? colors.primary : colors.textSecondary}
+                      />
+                      <Text
+                        style={[
+                          styles.actionBtnText,
+                          { color: memorizeMode ? colors.primary : colors.textSecondary },
+                        ]}
+                      >
+                        {memorizeMode ? "Exit Memorize" : "Memorize"}
+                      </Text>
+                    </Pressable>
+
                     {chant.suttaUid && (
                       <Pressable
                         onPress={() =>
@@ -176,25 +207,49 @@ export default function ChantingScreen() {
                     )}
                   </View>
 
-                  {chant.verses.map((v, idx) => (
-                    <View
-                      key={idx}
-                      style={[
-                        styles.verseBox,
-                        idx < chant.verses.length - 1 && {
-                          borderBottomWidth: 1,
-                          borderBottomColor: colors.divider,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.versePali, { color: colors.textPali }]}>
-                        {v.pali}
-                      </Text>
-                      <Text style={[styles.verseEnglish, { color: colors.textPrimary }]}>
-                        {v.english}
-                      </Text>
-                    </View>
-                  ))}
+                  {chant.verses.map((v, idx) => {
+                    const verseKey = `${chant.id}-${idx}`;
+                    const isHidden = memorizeMode && !revealedVerses[verseKey];
+                    return (
+                      <Pressable
+                        key={idx}
+                        disabled={!memorizeMode}
+                        onPress={() => toggleRevealVerse(verseKey)}
+                        style={[
+                          styles.verseBox,
+                          idx < chant.verses.length - 1 && {
+                            borderBottomWidth: 1,
+                            borderBottomColor: colors.divider,
+                          },
+                        ]}
+                      >
+                        {isHidden ? (
+                          <View
+                            style={{
+                              paddingVertical: spacing.md,
+                              paddingHorizontal: spacing.md,
+                              borderRadius: radius.md,
+                              backgroundColor: colors.surfaceVariant,
+                              alignItems: "center",
+                            }}
+                          >
+                            <Text style={{ fontSize: 13, fontWeight: "600", color: colors.textSecondary }}>
+                              Tap to reveal verse {idx + 1}
+                            </Text>
+                          </View>
+                        ) : (
+                          <>
+                            <Text style={[styles.versePali, { color: colors.textPali }]}>
+                              {v.pali}
+                            </Text>
+                            <Text style={[styles.verseEnglish, { color: colors.textPrimary }]}>
+                              {v.english}
+                            </Text>
+                          </>
+                        )}
+                      </Pressable>
+                    );
+                  })}
 
                   {chant.source && (
                     <Text style={[styles.sourceText, { color: colors.textTertiary }]}>

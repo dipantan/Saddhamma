@@ -16,6 +16,8 @@ const USER_DATA_FILES = [
   "uposatha_settings.json",
   "mindfulness_bell.json",
   "study_paths.json",
+  "paccavekkhana_logs.json",
+  "retreat_mode.json",
 ] as const;
 
 export interface SaddhammaBackupPayload {

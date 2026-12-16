@@ -52,3 +52,4 @@ expo_offline_architecture.md
 *.apk
 *.aab
 temp_release/
+google-play-service-account.json

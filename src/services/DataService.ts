@@ -14,9 +14,11 @@ const MEDITATION_LOGS_PATH = `${Paths.document.uri}meditation_logs.json`;
 const GRADUAL_TRAINING_PATH = `${Paths.document.uri}gradual_training.json`;
 const READING_LOGS_PATH = `${Paths.document.uri}reading_history.json`;
 
+export type HighlightColor = "yellow" | "green" | "blue" | "purple" | (string & {});
+
 export interface SegmentAnnotation {
   segId: string;
-  color: "yellow" | "green" | "blue" | "purple";
+  color: HighlightColor;
   note?: string;
   updatedAt: number;
 }
@@ -1895,7 +1897,7 @@ export async function getUserAnnotations(): Promise<Record<string, SegmentAnnota
 
 export async function saveSegmentAnnotation(
   segId: string,
-  color: "yellow" | "green" | "blue" | "purple",
+  color: HighlightColor,
   note?: string
 ): Promise<Record<string, SegmentAnnotation>> {
   try {

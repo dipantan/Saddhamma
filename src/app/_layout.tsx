@@ -311,6 +311,14 @@ function RootNavigator() {
           }}
         />
         <Stack.Screen
+          name="(content)/review"
+          options={{
+            presentation: "modal",
+            headerShown: true,
+            title: "Evening Review",
+          }}
+        />
+        <Stack.Screen
           name="(content)/menu/[id]"
           options={{
             presentation: "modal",
