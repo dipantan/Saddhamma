@@ -9,7 +9,7 @@ import { useTheme } from "@/theme";
 import { radius, spacing } from "@/theme/tokens";
 import { Ionicons } from "@expo/vector-icons";
 import { Stack, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -25,6 +25,9 @@ import {
 export default function EveningReviewScreen() {
   const { colors } = useTheme();
   const router = useRouter();
+  const scrollViewRef = useRef<ScrollView>(null);
+  const reflectionY = useRef(0);
+  const resolveY = useRef(0);
 
   const [bodyReview, setBodyReview] = useState<ActionReviewStatus>("unharmful");
   const [speechReview, setSpeechReview] = useState<ActionReviewStatus>("unharmful");
@@ -125,6 +128,7 @@ export default function EveningReviewScreen() {
       <Stack.Screen options={{ title: "Evening Review" }} />
 
       <ScrollView
+        ref={scrollViewRef}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
@@ -177,6 +181,12 @@ export default function EveningReviewScreen() {
             multiline
             value={reflection}
             onChangeText={setReflection}
+            onLayout={(e) => { reflectionY.current = e.nativeEvent.layout.y; }}
+            onFocus={() => {
+              setTimeout(() => {
+                scrollViewRef.current?.scrollTo({ y: Math.max(0, reflectionY.current - 24), animated: true });
+              }, 150);
+            }}
           />
 
           <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
@@ -197,6 +207,12 @@ export default function EveningReviewScreen() {
             multiline
             value={resolve}
             onChangeText={setResolve}
+            onLayout={(e) => { resolveY.current = e.nativeEvent.layout.y; }}
+            onFocus={() => {
+              setTimeout(() => {
+                scrollViewRef.current?.scrollTo({ y: Math.max(0, resolveY.current - 24), animated: true });
+              }, 150);
+            }}
           />
 
           <Pressable

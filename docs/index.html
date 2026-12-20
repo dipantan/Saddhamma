@@ -145,34 +145,184 @@
             border-color: var(--primary);
         }
 
+        .pill-badge {
+            display: inline-block;
+            padding: 6px 14px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--primary);
+            background: rgba(181, 129, 5, 0.12);
+            border: 1px solid rgba(181, 129, 5, 0.25);
+            margin-bottom: 20px;
+        }
+
+        .stats-strip {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+            margin-top: 48px;
+            padding: 24px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+        }
+
+        .stat-item strong {
+            display: block;
+            font-family: 'Noto Serif', serif;
+            font-size: 22px;
+            color: var(--primary);
+            margin-bottom: 2px;
+        }
+
+        .stat-item span {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .section-heading {
+            text-align: center;
+            padding-top: 48px;
+        }
+
+        .section-heading h2 {
+            font-size: 30px;
+            margin-bottom: 10px;
+        }
+
+        .section-heading p {
+            color: var(--text-secondary);
+            max-width: 620px;
+            margin: 0 auto;
+            font-size: 16px;
+        }
+
         .features {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-            gap: 32px;
-            padding: 60px 0;
+            grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+            gap: 24px;
+            padding: 40px 0 60px;
         }
 
         .feature-card {
             background: var(--card);
-            padding: 32px;
+            padding: 28px;
             border-radius: 20px;
             border: 1px solid var(--border);
             text-align: left;
+            transition: transform 0.2s ease, border-color 0.2s ease;
+        }
+
+        .feature-card:hover {
+            transform: translateY(-2px);
+            border-color: rgba(181, 129, 5, 0.4);
         }
 
         .feature-icon {
-            font-size: 32px;
-            margin-bottom: 16px;
+            font-size: 28px;
+            margin-bottom: 14px;
             display: block;
         }
 
         .feature-card h3 {
-            margin-bottom: 12px;
-            font-size: 20px;
+            margin-bottom: 10px;
+            font-size: 19px;
         }
 
         .feature-card p {
             color: var(--text-secondary);
+            font-size: 14.5px;
+        }
+
+        .canon-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 20px;
+            padding: 36px 0 60px;
+        }
+
+        .canon-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-top: 3px solid var(--primary);
+            border-radius: 16px;
+            padding: 24px;
+        }
+
+        .canon-card h3 {
+            font-size: 19px;
+            margin-bottom: 6px;
+        }
+
+        .canon-pali {
+            font-size: 13px;
+            color: var(--primary);
+            font-weight: 600;
+            margin-bottom: 10px;
+            display: block;
+        }
+
+        .canon-card p {
+            color: var(--text-secondary);
+            font-size: 14.5px;
+        }
+
+        .principles-box {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            padding: 36px;
+            margin: 20px 0 60px;
+            text-align: center;
+        }
+
+        .principles-box h2 {
+            font-size: 26px;
+            margin-bottom: 12px;
+        }
+
+        .principles-box > p {
+            color: var(--text-secondary);
+            max-width: 680px;
+            margin: 0 auto 24px;
+            font-size: 15px;
+        }
+
+        .principles-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            justify-content: center;
+        }
+
+        .principle-tag {
+            padding: 8px 16px;
+            border-radius: 999px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .beta-banner {
+            background: var(--card);
+            border: 1px solid rgba(181, 129, 5, 0.35);
+            border-radius: 20px;
+            padding: 40px 28px;
+            text-align: center;
+            margin: 20px 0 40px;
+        }
+
+        .beta-banner h2 {
+            font-size: 26px;
+            margin-bottom: 10px;
+        }
+
+        .beta-banner p {
+            color: var(--text-secondary);
+            max-width: 560px;
+            margin: 0 auto 24px;
             font-size: 15px;
         }
 
@@ -244,6 +394,13 @@
             h1 { font-size: 32px; }
             .tagline { font-size: 18px; }
             .btn { width: 100%; justify-content: center; }
+            .stats-strip {
+                grid-template-columns: repeat(2, 1fr);
+                padding: 20px 16px;
+            }
+            .principles-box, .beta-banner {
+                padding: 28px 20px;
+            }
             .screenshot-grid {
                 grid-template-columns: repeat(2, 1fr);
                 gap: 12px;
@@ -255,8 +412,9 @@
     <div class="container">
         <header>
             <img src="assets/icon.png" alt="Saddhamma Logo" class="logo">
+            <div><span class="pill-badge">Free &bull; Open Source &bull; Zero Ads</span></div>
             <h1>Saddhamma</h1>
-            <p class="tagline">A high-performance, offline-first reader for the Pāli Canon. Carry the Buddha's wisdom in your pocket.</p>
+            <p class="tagline">A distraction-free, offline-first reader and mindful practice companion for the Pāli Canon. Carry the Buddha's wisdom in your pocket.</p>
             
             <div class="cta-group">
                 <a id="download-apk-btn" href="https://github.com/dipantan/Saddhamma/releases/download/v1.0.0-b10/Saddhamma-v1.0.0-b10.apk" class="btn btn-primary">
@@ -269,23 +427,129 @@
                     View Source Code
                 </a>
             </div>
+
+            <div class="stats-strip">
+                <div class="stat-item">
+                    <strong>3 Piṭakas</strong>
+                    <span>Sutta, Vinaya &amp; Abhidhamma</span>
+                </div>
+                <div class="stat-item">
+                    <strong>100% Offline</strong>
+                    <span>Read anywhere, no internet</span>
+                </div>
+                <div class="stat-item">
+                    <strong>Bilingual</strong>
+                    <span>Aligned Pāli &amp; English</span>
+                </div>
+                <div class="stat-item">
+                    <strong>FTS5 Search</strong>
+                    <span>Instant canonical lookup</span>
+                </div>
+            </div>
         </header>
+
+        <div class="section-heading">
+            <h2>Everything You Need for Serious Study &amp; Practice</h2>
+            <p>Thoughtfully crafted for daily reading, deep textual study, and quiet reflection — without distractions.</p>
+        </div>
 
         <section class="features">
             <div class="feature-card">
                 <span class="feature-icon">☸️</span>
-                <h3>Offline-First</h3>
-                <p>Download once, read anywhere. Perfect for retreats and areas with limited connectivity.</p>
+                <h3>Offline-First Tipiṭaka</h3>
+                <p>Download the pre-indexed canonical database once via fast global CDN and read anywhere — ideal for retreats, travel, and daily study without connectivity.</p>
             </div>
             <div class="feature-card">
                 <span class="feature-icon">🔍</span>
-                <h3>Fast Search</h3>
-                <p>Instant Full-Text Search across the entire Tipitaka using optimized SQLite indexing.</p>
+                <h3>Instant 3-Tier Search</h3>
+                <p>Jump straight to any reference (like <code>MN 10</code> or <code>SN 56.11</code>) or run lightning-fast SQLite FTS5 full-text searches across titles, blurbs, Pāli, and English.</p>
             </div>
             <div class="feature-card">
                 <span class="feature-icon">📖</span>
-                <h3>Modern Reader</h3>
-                <p>Clean typography, dark mode support, and side-by-side Pāli-English alignment.</p>
+                <h3>Bilingual Aligned Reader</h3>
+                <p>Read side-by-side or stacked Pāli root text and English translations with warm serif typography, dark mode, adjustable font sizing, and segment numbers.</p>
+            </div>
+            <div class="feature-card">
+                <span class="feature-icon">🎧</span>
+                <h3>Audio Recitation (TTS)</h3>
+                <p>Listen to suttas hands-free with built-in Text-to-Speech recitation that tracks and highlights the currently spoken segment as you follow along.</p>
+            </div>
+            <div class="feature-card">
+                <span class="feature-icon">✍️</span>
+                <h3>Highlights &amp; Personal Notes</h3>
+                <p>Highlight passages with custom colors, add per-segment or full-sutta reflections, bookmark favorites, and keep everything stored privately on your device.</p>
+            </div>
+            <div class="feature-card">
+                <span class="feature-icon">🧠</span>
+                <h3>Memorize Mode</h3>
+                <p>Toggle Tap-to-Reveal Memorize Mode to practice recalling verses, formulas, and key passages directly inside the reader.</p>
+            </div>
+            <div class="feature-card">
+                <span class="feature-icon">🧘</span>
+                <h3>Meditation Timer &amp; Bells</h3>
+                <p>Sit with a calm breathing animation, customizable session durations, interval bells, and private session logs to support steady daily sitting.</p>
+            </div>
+            <div class="feature-card">
+                <span class="feature-icon">🌿</span>
+                <h3>Gradual Training &amp; Review</h3>
+                <p>Reflect gently with binary Gradual Training check-ins and Evening Review (<em>Paccavekkhaṇa</em>) inspired by MN 61 — never scores or competitive metrics.</p>
+            </div>
+            <div class="feature-card">
+                <span class="feature-icon">🌕</span>
+                <h3>Uposatha Calendar &amp; Daily Sutta</h3>
+                <p>Track lunar observance days, receive optional Sutta of the Day reminders, and stay grounded in regular Dhamma reflection.</p>
+            </div>
+            <div class="feature-card">
+                <span class="feature-icon">📚</span>
+                <h3>Digital Pāli Dictionary (DPD)</h3>
+                <p>Instant Pāli word lookup directly while reading to explore roots, grammar, and meanings without leaving the sutta.</p>
+            </div>
+            <div class="feature-card">
+                <span class="feature-icon">🔔</span>
+                <h3>Mindfulness Bell &amp; Chanting</h3>
+                <p>Gentle periodic mindfulness bells throughout the day alongside curated Pāli chanting texts for devotional and reflective practice.</p>
+            </div>
+            <div class="feature-card">
+                <span class="feature-icon">🧭</span>
+                <h3>Guided Study Paths &amp; Backup</h3>
+                <p>Follow curated canonical study paths, keep full reading history, and export or restore your local notes, bookmarks, and logs anytime.</p>
+            </div>
+        </section>
+
+        <div class="divider"></div>
+
+        <div class="section-heading">
+            <h2>Explore the Complete Pāli Canon</h2>
+            <p>Clean canonical hierarchy powered by SuttaCentral's open data, featuring translations primarily by Bhikkhu Sujato.</p>
+        </div>
+
+        <section class="canon-grid">
+            <div class="canon-card">
+                <span class="canon-pali">DISCOURSES</span>
+                <h3>Sutta Piṭaka</h3>
+                <p>Browse Dīgha, Majjhima, Saṁyutta, Aṅguttara, and Khuddaka Nikāyas with blurbs, acronyms, and online fallback for additional translations.</p>
+            </div>
+            <div class="canon-card">
+                <span class="canon-pali">DISCIPLINE</span>
+                <h3>Vinaya Piṭaka</h3>
+                <p>Study the monastic discipline and origin stories in clean bilingual formatting with full search and offline bookmarking.</p>
+            </div>
+            <div class="canon-card">
+                <span class="canon-pali">HIGHER DHAMMA</span>
+                <h3>Abhidhamma Piṭaka</h3>
+                <p>Navigate the analytical treatises of the canon with structured headings, fast lookup, and distraction-free reading comfort.</p>
+            </div>
+        </section>
+
+        <section class="principles-box">
+            <h2>Guided by Doctrinal Integrity</h2>
+            <p>Saddhamma is built strictly for study and practice — never for engagement tricks, monetization, or quantifying spiritual growth.</p>
+            <div class="principles-list">
+                <span class="principle-tag">🚫 No Ads or Tracking</span>
+                <span class="principle-tag">🔒 Local &amp; Private Notes</span>
+                <span class="principle-tag">🕊️ No Competitive Scores</span>
+                <span class="principle-tag">📜 Full SuttaCentral Attribution</span>
+                <span class="principle-tag">💛 Open Source (GPL-3.0)</span>
             </div>
         </section>
 
@@ -303,6 +567,12 @@
                 <div class="screenshot-wrapper"><img src="assets/screeenshots/7.jpeg" alt="Screenshot 7"></div>
                 <div class="screenshot-wrapper"><img src="assets/screeenshots/8.jpeg" alt="Screenshot 8"></div>
             </div>
+        </section>
+
+        <section class="beta-banner">
+            <h2>Help Test Saddhamma on Google Play</h2>
+            <p>We're running our closed beta before launching publicly on the Google Play Store. Join the community testers group and help shape the release.</p>
+            <a href="beta.html" class="btn btn-primary">Join Beta Testing</a>
         </section>
 
         <div class="divider"></div>

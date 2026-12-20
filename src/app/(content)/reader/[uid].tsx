@@ -1511,27 +1511,6 @@ export default function ReaderScreen() {
 
                 <View style={[styles.dividerLine, { backgroundColor: colors.divider }]} />
 
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.menuOptionRow,
-                    { opacity: pressed ? 0.7 : 1 },
-                  ]}
-                  onPress={() => {
-                    setIsMemorizeMode((prev) => !prev);
-                    setRevealedSegments({});
-                  }}
-                >
-                  <Ionicons
-                    name={isMemorizeMode ? "eye-off" : "eye-outline"}
-                    size={20}
-                    color={isMemorizeMode ? colors.primary : colors.textTertiary}
-                    style={{ marginRight: 12 }}
-                  />
-                  <Text style={[styles.menuOptionText, { color: colors.textPrimary }]}>
-                    Memorize Mode (Tap to Reveal)
-                  </Text>
-                </Pressable>
-
                 {/* Toggles */}
                 <Text style={[styles.sheetSubLabel, { color: colors.textSecondary }]}>VIEW OPTIONS</Text>
                 <Pressable
@@ -1561,27 +1540,6 @@ export default function ReaderScreen() {
                 </Pressable>
 
                 <View style={[styles.dividerLine, { backgroundColor: colors.divider }]} />
-
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.menuOptionRow,
-                    { opacity: pressed ? 0.7 : 1 },
-                  ]}
-                  onPress={() => {
-                    setIsMemorizeMode((prev) => !prev);
-                    setRevealedSegments({});
-                  }}
-                >
-                  <Ionicons
-                    name={isMemorizeMode ? "eye-off" : "eye-outline"}
-                    size={20}
-                    color={isMemorizeMode ? colors.primary : colors.textTertiary}
-                    style={{ marginRight: 12 }}
-                  />
-                  <Text style={[styles.menuOptionText, { color: colors.textPrimary }]}>
-                    Memorize Mode (Tap to Reveal)
-                  </Text>
-                </Pressable>
 
                 {/* Sutta Actions */}
                 <Pressable

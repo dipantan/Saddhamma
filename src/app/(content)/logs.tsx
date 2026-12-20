@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -42,6 +42,7 @@ type TabType = "checkin" | "meditation" | "reading" | "badges";
 export default function PracticeLogsScreen() {
   const { colors } = useTheme();
   const router = useRouter();
+  const checkInScrollRef = useRef<ScrollView>(null);
 
   // Active Tab
   const [activeTab, setActiveTab] = useState<TabType>("checkin");
@@ -339,7 +340,7 @@ export default function PracticeLogsScreen() {
         style={{ flex: 1 }}
         keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
       >
-        <ScrollView contentContainerStyle={styles.tabContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false}>
+        <ScrollView ref={checkInScrollRef} contentContainerStyle={styles.tabContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false}>
         {/* Date Selector Header */}
         <View style={[styles.datePickerContainer, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
           <Pressable onPress={() => changeDate(-1)} style={styles.datePickerBtn}>
@@ -424,6 +425,11 @@ export default function PracticeLogsScreen() {
             placeholderTextColor={colors.textTertiary}
             value={checkinNotes}
             onChangeText={setCheckinNotes}
+            onFocus={() => {
+              setTimeout(() => {
+                checkInScrollRef.current?.scrollToEnd({ animated: true });
+              }, 150);
+            }}
           />
         </View>
 
