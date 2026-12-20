@@ -54,6 +54,7 @@
     "build:preview": "eas build --profile preview --platform android",
     "build:preview:local": "eas build --profile preview --platform android --local",
     "update:preview": "eas update --channel preview --message",
+    "update:prod": "eas update --channel production --message",
     "release": "node ./scripts/publish-release.js",
     "build:release": "yarn build:preview && yarn release",
     "build:aab": "eas build --profile production --platform android",

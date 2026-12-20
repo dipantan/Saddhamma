@@ -4,9 +4,9 @@ import * as Notifications from 'expo-notifications';
 import { Alert, Platform } from 'react-native';
 import { closeDb, getDb, getSqliteDirUri, isDataReady } from '@/services/DataService';
 
-const RELEASE_BASE = "https://github.com/dipantan/suttacentral-api-server/releases/latest/download";
-const SQLITE_ZIP_URL = `${RELEASE_BASE}/sutta_db.zip`;
-const VERSION_URL = `${RELEASE_BASE}/data.json`;
+const R2_BASE = "https://pub-7e9ebf6b1f8d4236bb2c4e860621387d.r2.dev";
+const GITHUB_RELEASE_BASE = "https://github.com/dipantan/suttacentral-api-server/releases/latest/download";
+const RELEASE_BASES = [R2_BASE, GITHUB_RELEASE_BASE];
 
 const CACHE_ZIP_PATH = `${Paths.cache.uri}sutta_db.zip`;
 const STAGING_DIR_URI = `${Paths.cache.uri}sqlite_staging/`;
@@ -119,12 +119,25 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs: number): Promise<
   return (await response.json()) as T;
 }
 
+async function fetchVersionWithFallback(timeoutMs: number): Promise<VersionInfo> {
+  let lastError: unknown;
+  for (const base of RELEASE_BASES) {
+    try {
+      return await fetchJsonWithTimeout<VersionInfo>(`${base}/data.json`, timeoutMs);
+    } catch (error) {
+      lastError = error;
+      console.warn(`Version fetch failed from ${base}, trying next mirror...`, error);
+    }
+  }
+  throw lastError ?? new Error("All release mirrors failed");
+}
+
 export async function checkForUpdates(
   onUpdateAction?: () => void,
   showNotification: boolean = true
 ): Promise<VersionInfo | false> {
   try {
-    const latest = await fetchJsonWithTimeout<VersionInfo>(VERSION_URL, 12000);
+    const latest = await fetchVersionWithFallback(12000);
 
     const versionFile = new ExpoFile(VERSION_PATH);
     if (await versionFile.exists) {
@@ -209,7 +222,7 @@ export async function syncData(
     let finalUpdateInfo = updateInfo;
     if (!finalUpdateInfo) {
       try {
-        finalUpdateInfo = await fetchJsonWithTimeout<VersionInfo>(VERSION_URL, 15000);
+        finalUpdateInfo = await fetchVersionWithFallback(15000);
       } catch (e) {
         console.warn("Version metadata fetch failed in syncData, using fallback:", e);
         if (!ready) {
@@ -241,44 +254,67 @@ export async function syncData(
     let lastUiUpdateTime = 0;
     let lastReportedPercent: number | null = -1;
 
-    const downloadTask = ExpoFile.createDownloadTask(SQLITE_ZIP_URL, cacheZipFile, {
-      onProgress: (progress) => {
-        const hasTotal = typeof progress.totalBytes === "number" && progress.totalBytes > 0;
-        const percent = hasTotal
-          ? Math.min(100, Math.max(0, Math.round((progress.bytesWritten / progress.totalBytes) * 100)))
-          : null;
+    let result: { uri: string } | null = null;
+    let lastDownloadError: unknown;
 
-        const now = Date.now();
-        // Throttle React UI progress updates to avoid flooding the JS bridge
-        if (
-          percent === 100 ||
-          (percent !== lastReportedPercent && now - lastUiUpdateTime >= 150) ||
-          (percent === null && now - lastUiUpdateTime >= 250)
-        ) {
-          lastUiUpdateTime = now;
-          lastReportedPercent = percent;
-          onProgress({
-            percent: percent !== null ? percent / 100 : null,
-            message: "Downloading pre-indexed database...",
-            stage: 'downloading',
-          });
-        }
-
-        // Throttle system notification updates to every 1.5s
-        if (now - lastNotifTime > 1500 || percent === 100) {
-          lastNotifTime = now;
-          updateSyncNotification(
-            "Sutta Library Sync",
-            percent !== null
-              ? `Downloading pre-indexed database... ${percent}%`
-              : "Downloading pre-indexed database..."
-          );
-        }
+    for (const base of RELEASE_BASES) {
+      if (await cacheZipFile.exists) {
+        try { await cacheZipFile.delete(); } catch {}
       }
-    });
 
-    const result = await downloadTask.downloadAsync();
-    if (!result) throw new Error("Download failed");
+      const zipUrl = `${base}/sutta_db.zip`;
+      console.log(`Downloading database bundle from ${zipUrl}...`);
+
+      try {
+        const downloadTask = ExpoFile.createDownloadTask(zipUrl, cacheZipFile, {
+          onProgress: (progress) => {
+            const hasTotal = typeof progress.totalBytes === "number" && progress.totalBytes > 0;
+            const percent = hasTotal
+              ? Math.min(100, Math.max(0, Math.round((progress.bytesWritten / progress.totalBytes) * 100)))
+              : null;
+
+            const now = Date.now();
+            // Throttle React UI progress updates to avoid flooding the JS bridge
+            if (
+              percent === 100 ||
+              (percent !== lastReportedPercent && now - lastUiUpdateTime >= 150) ||
+              (percent === null && now - lastUiUpdateTime >= 250)
+            ) {
+              lastUiUpdateTime = now;
+              lastReportedPercent = percent;
+              onProgress({
+                percent: percent !== null ? percent / 100 : null,
+                message: "Downloading pre-indexed database...",
+                stage: 'downloading',
+              });
+            }
+
+            // Throttle system notification updates to every 1.5s
+            if (now - lastNotifTime > 1500 || percent === 100) {
+              lastNotifTime = now;
+              updateSyncNotification(
+                "Sutta Library Sync",
+                percent !== null
+                  ? `Downloading pre-indexed database... ${percent}%`
+                  : "Downloading pre-indexed database..."
+              );
+            }
+          }
+        });
+
+        const downloaded = await downloadTask.downloadAsync();
+        if (downloaded) {
+          result = downloaded;
+          break;
+        }
+        throw new Error(`Download returned empty result from ${zipUrl}`);
+      } catch (err) {
+        lastDownloadError = err;
+        console.warn(`Download failed from ${base}, trying next mirror...`, err);
+      }
+    }
+
+    if (!result) throw lastDownloadError ?? new Error("Download failed from all mirrors");
 
     onProgress({ percent: null, message: "Installing database...", stage: 'extracting' });
     updateSyncNotification("Sutta Library Sync", "Installing database...");
