@@ -335,11 +335,11 @@ export default function PracticeLogsScreen() {
 
     return (
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        behavior="padding"
         style={{ flex: 1 }}
         keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
       >
-        <ScrollView contentContainerStyle={styles.tabContent} showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={styles.tabContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false}>
         {/* Date Selector Header */}
         <View style={[styles.datePickerContainer, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
           <Pressable onPress={() => changeDate(-1)} style={styles.datePickerBtn}>

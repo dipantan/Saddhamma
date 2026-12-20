@@ -877,9 +877,11 @@ export default function ReaderScreen() {
           keyExtractor={(item) => item.segId}
           contentContainerStyle={styles.listContent}
           extraData={currentPlayingSegId}
-          initialNumToRender={15}
-          maxToRenderPerBatch={10}
-          windowSize={10}
+          initialNumToRender={12}
+          maxToRenderPerBatch={6}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === "android"}
+          maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           onScrollToIndexFailed={(info) => {
             flatListRef.current?.scrollToOffset({
               offset: info.highestMeasuredFrameIndex * 120,
