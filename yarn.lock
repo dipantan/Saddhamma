@@ -3322,6 +3322,11 @@ expo-asset@~56.0.25:
     "@expo/image-utils" "^0.10.5"
     expo-constants "~56.0.27"
 
+expo-audio@~56.0.13:
+  version "56.0.13"
+  resolved "https://registry.yarnpkg.com/expo-audio/-/expo-audio-56.0.13.tgz#c8979f35bc6c53575d46e55b3aa714836cda69f0"
+  integrity sha512-pfBmT/8OYbhrb37ECk+fC1EstLBFxMTioF4uZrAEeOj3uCgjproj1qYmkpsQLJIoEOMPSIw1iSfBEMl10v1DDA==
+
 expo-build-properties@~56.0.27:
   version "56.0.27"
   resolved "https://registry.yarnpkg.com/expo-build-properties/-/expo-build-properties-56.0.27.tgz#a5aa38faaf0bb578999d965ecfb51360c5477c31"
@@ -3371,6 +3376,11 @@ expo-glass-effect@^56.0.4:
   version "56.0.4"
   resolved "https://registry.yarnpkg.com/expo-glass-effect/-/expo-glass-effect-56.0.4.tgz#4549a8c84058fb88619ecb2e818be36f2fe003ee"
   integrity sha512-xI9rXtDwi7RW82uAlfyaXO6+k21ApWJ2tHAWYqPr/FjfmZbKsgNJ4Q0iZzGPCwboqjTGxaRZ61SZxBl8hDt5iA==
+
+expo-in-app-updates@^0.14.0:
+  version "0.14.0"
+  resolved "https://registry.yarnpkg.com/expo-in-app-updates/-/expo-in-app-updates-0.14.0.tgz#4c849e1748ccf3d72ae13ca208349a395f332909"
+  integrity sha512-xuydmLulu4avTB0/I+aCs5Tnh/kKdJyZGwnP8jmr5+IwcV49xtw+I66BbNlZfc2Al8dRKkrj5kUBzil+C5btmA==
 
 expo-json-utils@~56.0.0:
   version "56.0.0"

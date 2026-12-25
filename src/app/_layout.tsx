@@ -6,7 +6,12 @@ import {
   syncSuttaReminders,
 } from "@/services/DataService";
 import { initGlobalErrorHandler } from "@/services/LoggerService";
-import { isSyncInProgress } from "@/services/SyncService";
+import {
+  applyPendingDatabaseUpdate,
+  hasPendingDatabaseUpdate,
+  isSyncInProgress,
+  silentBackgroundSync,
+} from "@/services/SyncService";
 import { loadUposathaSettings, syncUposathaReminders } from "@/services/UposathaService";
 import { ThemeProvider, useTheme } from "@/theme";
 import { Stack, useRouter } from "expo-router";
@@ -14,8 +19,9 @@ import { StatusBar } from "expo-status-bar";
 import * as Updates from "expo-updates";
 import * as Notifications from "expo-notifications";
 import * as Sentry from "@sentry/react-native";
+import * as ExpoInAppUpdates from "expo-in-app-updates";
 import { useEffect, useState } from "react";
-import { Alert, Animated, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Animated, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export { CustomErrorBoundary as ErrorBoundary } from "@/components";
@@ -161,6 +167,7 @@ function GlobalProgressBar() {
 function RootNavigator() {
   const { colors, isDark } = useTheme();
   const router = useRouter();
+  const [applyingPendingDb, setApplyingPendingDb] = useState(false);
   
   useEffect(() => {
     let isMounted = true;
@@ -185,50 +192,122 @@ function RootNavigator() {
       }
     });
 
-    // Handle OTA Updates
+    // Handle OTA Updates smoothly in the background after app settles
     async function onFetchUpdateAsync() {
       try {
         const update = await Updates.checkForUpdateAsync();
+        if (!isMounted || !update.isAvailable) return;
 
-        if (update.isAvailable) {
-          await Updates.fetchUpdateAsync();
-          
-          Alert.alert(
-            "Update Ready",
-            "An app update has been downloaded. Restart now to apply?",
-            [
-              { text: "Later", style: "cancel" },
-              {
-                text: "Restart",
-                onPress: () => {
-                  Updates.reloadAsync();
-                },
+        await Updates.fetchUpdateAsync();
+        if (!isMounted) return;
+
+        Alert.alert(
+          "App Update Ready",
+          "A new version of Saddhamma has downloaded in the background. Restart now to apply?",
+          [
+            { text: "Later", style: "cancel" },
+            {
+              text: "Restart Now",
+              onPress: async () => {
+                try {
+                  await Updates.reloadAsync();
+                } catch (e) {
+                  console.warn("Failed to reload app after update:", e);
+                }
               },
-            ],
-            { cancelable: true }
-          );
-        }
+            },
+          ],
+          { cancelable: true }
+        );
       } catch (error) {
         console.log(`Error fetching latest Expo update: ${error}`);
       }
     }
 
-    if (!__DEV__) {
-      onFetchUpdateAsync();
+    // Google Play Store / App Store In-App Updates (flexible background download)
+    let removeDownloadedListener: (() => void) | null = null;
+    const promptStoreUpdateInstall = () => {
+      if (!isMounted) return;
+      Alert.alert(
+        "Update Ready to Install",
+        "A new version of Saddhamma has been downloaded from Google Play. Restart now to apply?",
+        [
+          { text: "Later", style: "cancel" },
+          {
+            text: "Restart Now",
+            onPress: async () => {
+              try {
+                await ExpoInAppUpdates.completeUpdate();
+              } catch (e) {
+                console.warn("Failed to complete Play Store update:", e);
+              }
+            },
+          },
+        ],
+        { cancelable: true }
+      );
+    };
+
+    async function checkStoreUpdateAsync() {
+      if (Platform.OS !== "android") return;
+      try {
+        removeDownloadedListener = ExpoInAppUpdates.addUpdateListener(
+          "updateDownloaded",
+          () => {
+            promptStoreUpdateInstall();
+          }
+        );
+
+        const info = await ExpoInAppUpdates.checkForUpdate();
+        if (!isMounted) return;
+
+        if (info.readyToInstall) {
+          promptStoreUpdateInstall();
+        } else if (info.updateAvailable && info.flexibleAllowed) {
+          await ExpoInAppUpdates.startUpdate(false, { autoComplete: false });
+        } else if (info.updateInProgress) {
+          await ExpoInAppUpdates.startUpdate(false, { autoComplete: false });
+        }
+      } catch (error) {
+        // Expected on sideloaded APKs, emulators, or when offline
+        console.log(`In-app store update check skipped: ${error}`);
+      }
     }
-    
+
+    const otaTimer = !__DEV__
+      ? setTimeout(() => {
+          onFetchUpdateAsync();
+          checkStoreUpdateAsync();
+        }, 4000)
+      : null;
+
     return () => {
       isMounted = false;
+      if (otaTimer) clearTimeout(otaTimer);
+      if (removeDownloadedListener) removeDownloadedListener();
       responseSubscription.remove();
     };
   }, [router]);
 
   useEffect(() => {
+    let isMounted = true;
+
     const startBackgroundTasks = async () => {
       try {
+        // Apply any staged Sutta DB update FIRST on cold start before screens open SQLite
+        if (await hasPendingDatabaseUpdate()) {
+          if (isMounted) setApplyingPendingDb(true);
+          try {
+            await applyPendingDatabaseUpdate();
+          } finally {
+            if (isMounted) setApplyingPendingDb(false);
+          }
+        }
+
         // Wait a bit for the app to settle
         await new Promise(resolve => setTimeout(resolve, 3000));
-        
+        if (!isMounted) return;
+
         if (!isSyncInProgress() && await isDataReady()) {
           console.log("[Background] Starting FTS indexing...");
           await buildFullTextIndex();
@@ -237,6 +316,40 @@ function RootNavigator() {
           console.log("[Background] Synchronizing sutta reminders...");
           await syncSuttaReminders();
           await syncUposathaReminders(await loadUposathaSettings());
+
+          // Check & silently download any new Sutta DB update in the background
+          if (!isMounted) return;
+          const stagedUpdate = await silentBackgroundSync();
+          if (stagedUpdate && isMounted) {
+            Alert.alert(
+              "Sutta Library Update Ready",
+              "A newer canonical database was downloaded silently in the background. Restart now to apply it?",
+              [
+                { text: "Later", style: "cancel" },
+                {
+                  text: "Restart Now",
+                  onPress: async () => {
+                    try {
+                      if (!__DEV__) {
+                        // Restart cleanly; cold start applies the staged DB before opening SQLite
+                        await Updates.reloadAsync();
+                      } else {
+                        setApplyingPendingDb(true);
+                        try {
+                          await applyPendingDatabaseUpdate();
+                        } finally {
+                          setApplyingPendingDb(false);
+                        }
+                      }
+                    } catch (e) {
+                      console.warn("Failed to reload for staged DB update:", e);
+                    }
+                  },
+                },
+              ],
+              { cancelable: true }
+            );
+          }
         }
       } catch (error) {
         console.error("[Background] Task failed:", error);
@@ -244,7 +357,32 @@ function RootNavigator() {
     };
 
     startBackgroundTasks();
+    return () => {
+      isMounted = false;
+    };
   }, []);
+
+  if (applyingPendingDb) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: colors.background,
+          justifyContent: "center",
+          alignItems: "center",
+          padding: 24,
+        }}
+      >
+        <StatusBar style={isDark ? "light" : "dark"} />
+        <Text style={{ color: colors.textPrimary, fontSize: 18, fontWeight: "700", marginBottom: 8 }}>
+          Updating Sutta Library…
+        </Text>
+        <Text style={{ color: colors.textSecondary, fontSize: 14, textAlign: "center" }}>
+          Installing your pre-downloaded offline database. This only takes a moment.
+        </Text>
+      </View>
+    );
+  }
 
   return (
     <>

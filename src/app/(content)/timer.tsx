@@ -12,13 +12,17 @@ import {
   Modal,
   Platform,
   KeyboardAvoidingView,
+  ScrollView,
   Switch,
 } from "react-native";
 import { useRouter, Stack } from "expo-router";
 import { useTheme } from "@/theme";
 import { spacing, radius } from "@/theme/tokens";
 import { Ionicons } from "@expo/vector-icons";
+import { useAudioPlayer, setAudioModeAsync } from "expo-audio";
 import { addMeditationLog } from "@/services/DataService";
+
+const MEDITATION_BELL_SOURCE = require("../../../assets/sounds/meditatiion.mp3");
 
 const SERIF_FONT = Platform.select({
   ios: "Georgia",
@@ -52,6 +56,7 @@ export default function MeditationTimerScreen() {
   const [actualDurationMinutes, setActualDurationMinutes] = useState(0);
 
   // Bell states
+  const [soundBellEnabled, setSoundBellEnabled] = useState(false);
   const [halfwayBell, setHalfwayBell] = useState(false);
   const [intervalMinutes, setIntervalMinutes] = useState(0);
   const [settleDelayEnabled, setSettleDelayEnabled] = useState(false);
@@ -59,6 +64,37 @@ export default function MeditationTimerScreen() {
   const [selectedThemeId, setSelectedThemeId] = useState<string>("anapanasati");
   const activeTheme =
     MEDITATION_THEMES.find((t) => t.id === selectedThemeId) || MEDITATION_THEMES[0];
+
+  // Audio bell player (respects silent / DND mode on both iOS & Android)
+  const bellPlayer = useAudioPlayer(MEDITATION_BELL_SOURCE);
+
+  useEffect(() => {
+    setAudioModeAsync({
+      playsInSilentMode: false,
+      interruptionMode: "mixWithOthers",
+    }).catch((err) => {
+      console.warn("Could not configure audio mode:", err);
+    });
+  }, []);
+
+  const playBellSound = useCallback(
+    (forcePlay = false) => {
+      if (!forcePlay && !soundBellEnabled) return;
+      try {
+        bellPlayer.seekTo(0);
+        bellPlayer.play();
+      } catch (err) {
+        console.warn("Failed to play meditation bell:", err);
+      }
+    },
+    [bellPlayer, soundBellEnabled]
+  );
+
+  const stopBellSound = useCallback(() => {
+    try {
+      bellPlayer.pause();
+    } catch {}
+  }, [bellPlayer]);
 
   // References
   const timerRef = useRef<any>(null);
@@ -130,6 +166,8 @@ export default function MeditationTimerScreen() {
     } else {
       startTimeRef.current = Date.now();
       setSettleRemaining(0);
+      Vibration.vibrate(250);
+      playBellSound();
       startBreathingAnimation();
     }
   };
@@ -159,6 +197,8 @@ export default function MeditationTimerScreen() {
     startTimeRef.current = null;
     accumulatedElapsedRef.current = 0;
     lastElapsedSecRef.current = 0;
+    Vibration.cancel();
+    stopBellSound();
 
     setIsRunning(false);
     setIsPaused(false);
@@ -180,9 +220,13 @@ export default function MeditationTimerScreen() {
     startTimeRef.current = null;
     accumulatedElapsedRef.current = 0;
     lastElapsedSecRef.current = 0;
+    Vibration.cancel();
+    stopBellSound();
 
     setIsRunning(false);
     setIsPaused(false);
+    setSettleRemaining(0);
+    setTimeLeft(selectedMinutes * 60);
     stopBreathingAnimation();
     setActualDurationMinutes(elapsedMinutes);
     setShowLogModal(true);
@@ -197,13 +241,14 @@ export default function MeditationTimerScreen() {
       setSettleRemaining(next);
       if (next === 0) {
         Vibration.vibrate(250);
+        playBellSound();
         startTimeRef.current = Date.now();
         startBreathingAnimation();
       }
     }, 1000);
 
     return () => clearTimeout(id);
-  }, [isRunning, isPaused, settleRemaining, startBreathingAnimation]);
+  }, [isRunning, isPaused, settleRemaining, startBreathingAnimation, playBellSound]);
 
   // Timer Tick Effect (Wall-clock accurate across screen lock & app backgrounding)
   useEffect(() => {
@@ -217,9 +262,10 @@ export default function MeditationTimerScreen() {
         const newTimeLeft = totalTargetSec - elapsedSec;
         setTimeLeft(newTimeLeft);
 
-        // Completion vibration when passing from positive to <= 0
+        // Completion vibration & bell when passing from positive to <= 0
         if (prevElapsedSec < totalTargetSec && elapsedSec >= totalTargetSec) {
           Vibration.vibrate([0, 500, 250, 500, 250, 500]);
+          playBellSound();
         }
 
         // Halfway Bell
@@ -227,6 +273,7 @@ export default function MeditationTimerScreen() {
           const halfSec = Math.floor(totalTargetSec / 2);
           if (prevElapsedSec < halfSec && elapsedSec >= halfSec) {
             Vibration.vibrate([0, 250, 150, 250]);
+            playBellSound();
           }
         }
 
@@ -237,6 +284,7 @@ export default function MeditationTimerScreen() {
           const currentIntervals = Math.floor(elapsedSec / intervalSec);
           if (currentIntervals > prevIntervals && elapsedSec < totalTargetSec) {
             Vibration.vibrate([0, 150, 100, 150]);
+            playBellSound();
           }
         }
       };
@@ -259,16 +307,18 @@ export default function MeditationTimerScreen() {
         clearInterval(timerRef.current);
       }
     }
-  }, [isRunning, isPaused, settleRemaining, selectedMinutes, halfwayBell, intervalMinutes, getElapsedSeconds]);
+  }, [isRunning, isPaused, settleRemaining, selectedMinutes, halfwayBell, intervalMinutes, getElapsedSeconds, playBellSound]);
 
-  // Clean up animation on unmount
+  // Clean up animation, vibrations, and audio on unmount
   useEffect(() => {
     return () => {
       if (pulseAnim.current) {
         pulseAnim.current.stop();
       }
+      Vibration.cancel();
+      stopBellSound();
     };
-  }, []);
+  }, [stopBellSound]);
 
   const handleSaveLog = async () => {
     try {
@@ -292,10 +342,11 @@ export default function MeditationTimerScreen() {
     }
   };
 
-  // Determine breathing instruction text based on tick remainder
+  // Determine breathing instruction text based on elapsed seconds
   // Scale goes up from 0s to 4s (Inhale), goes down from 4s to 8s (Exhale)
   const isOvertime = timeLeft <= 0;
-  const isExhaling = (Math.abs(timeLeft) % 8) < 4;
+  const elapsedForBreath = Math.max(0, selectedMinutes * 60 - timeLeft);
+  const isExhaling = (elapsedForBreath % 8) >= 4;
   const instructionText =
     isRunning && !isPaused
       ? settleRemaining > 0
@@ -313,7 +364,12 @@ export default function MeditationTimerScreen() {
       
       {!isRunning ? (
         // Settings Mode
-        <View style={styles.configContainer}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.configContainer}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
           <View style={styles.configHeader}>
             <Ionicons name="sunny-outline" size={48} color={colors.primary} />
             <Text style={[styles.configTitle, { color: colors.textPrimary }]}>
@@ -391,7 +447,37 @@ export default function MeditationTimerScreen() {
           <View style={[styles.bellConfigCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
             <View style={styles.bellConfigHeader}>
               <Ionicons name="notifications-outline" size={20} color={colors.primary} style={{ marginRight: spacing.sm }} />
-              <Text style={[styles.bellConfigTitle, { color: colors.textPrimary }]}>Haptic Bells</Text>
+              <Text style={[styles.bellConfigTitle, { color: colors.textPrimary }]}>Bells &amp; Sound</Text>
+            </View>
+
+            {/* Bell Sound Toggle (opt-in each session, respects silent/DND) */}
+            <View style={[styles.bellSettingRow, { borderBottomWidth: 1, borderBottomColor: colors.divider, marginBottom: spacing.sm, paddingBottom: spacing.sm }]}>
+              <View style={{ flex: 1, paddingRight: spacing.sm }}>
+                <Text style={[styles.bellSettingLabel, { color: colors.textPrimary }]}>Bell Sound</Text>
+                <Text style={[styles.bellSettingDesc, { color: colors.textSecondary }]}>
+                  Start, halfway &amp; end chime (respects silent/DND)
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => playBellSound(true)}
+                hitSlop={8}
+                style={({ pressed }) => ({
+                  marginRight: spacing.sm,
+                  padding: 6,
+                  borderRadius: radius.full,
+                  backgroundColor: colors.surfaceVariant,
+                  opacity: pressed ? 0.6 : 1,
+                })}
+                accessibilityLabel="Preview meditation bell sound"
+              >
+                <Ionicons name="volume-high-outline" size={16} color={colors.primary} />
+              </Pressable>
+              <Switch
+                value={soundBellEnabled}
+                onValueChange={setSoundBellEnabled}
+                trackColor={{ false: colors.divider, true: colors.primary + "80" }}
+                thumbColor={soundBellEnabled ? colors.primary : colors.outline}
+              />
             </View>
 
             {/* 10s Settle Delay Toggle */}
@@ -504,7 +590,7 @@ export default function MeditationTimerScreen() {
               Start Session
             </Text>
           </Pressable>
-        </View>
+        </ScrollView>
       ) : (
         // Active Timer Mode
         <View style={styles.activeContainer}>
@@ -609,51 +695,57 @@ export default function MeditationTimerScreen() {
         onRequestClose={() => setShowLogModal(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          behavior="padding"
           style={styles.modalOverlay}
         >
           <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
-            <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
-              Meditation Completed
-            </Text>
-            <Text style={[styles.modalText, { color: colors.textSecondary }]}>
-              You meditated for <Text style={{ fontWeight: "700", color: colors.primary }}>{actualDurationMinutes} minutes</Text>. Would you like to log this session?
-            </Text>
-            
-            <TextInput
-              style={[
-                styles.notesInput,
-                {
-                  color: colors.textPrimary,
-                  borderColor: colors.divider,
-                  backgroundColor: colors.background,
-                },
-              ]}
-              multiline
-              numberOfLines={4}
-              placeholder="How was your meditation? Add reflections or notes..."
-              placeholderTextColor={colors.textTertiary}
-              value={sessionNotes}
-              onChangeText={setSessionNotes}
-            />
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+            >
+              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
+                Meditation Completed
+              </Text>
+              <Text style={[styles.modalText, { color: colors.textSecondary }]}>
+                You meditated for <Text style={{ fontWeight: "700", color: colors.primary }}>{actualDurationMinutes} minutes</Text>. Would you like to log this session?
+              </Text>
+              
+              <TextInput
+                style={[
+                  styles.notesInput,
+                  {
+                    color: colors.textPrimary,
+                    borderColor: colors.divider,
+                    backgroundColor: colors.background,
+                  },
+                ]}
+                multiline
+                numberOfLines={4}
+                placeholder="How was your meditation? Add reflections or notes..."
+                placeholderTextColor={colors.textTertiary}
+                value={sessionNotes}
+                onChangeText={setSessionNotes}
+              />
 
-            <View style={styles.modalButtons}>
-              <Pressable
-                style={[styles.modalBtn, { backgroundColor: colors.surfaceVariant }]}
-                onPress={() => {
-                  setShowLogModal(false);
-                  router.back();
-                }}
-              >
-                <Text style={[styles.modalBtnText, { color: colors.textSecondary }]}>Discard</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.modalBtn, { backgroundColor: colors.primary }]}
-                onPress={handleSaveLog}
-              >
-                <Text style={[styles.modalBtnText, { color: colors.textInverse }]}>Save Log</Text>
-              </Pressable>
-            </View>
+              <View style={styles.modalButtons}>
+                <Pressable
+                  style={[styles.modalBtn, { backgroundColor: colors.surfaceVariant }]}
+                  onPress={() => {
+                    setShowLogModal(false);
+                    router.back();
+                  }}
+                >
+                  <Text style={[styles.modalBtnText, { color: colors.textSecondary }]}>Discard</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.modalBtn, { backgroundColor: colors.primary }]}
+                  onPress={handleSaveLog}
+                >
+                  <Text style={[styles.modalBtnText, { color: colors.textInverse }]}>Save Log</Text>
+                </Pressable>
+              </View>
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -668,10 +760,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   configContainer: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: "space-between",
     alignItems: "center",
-    paddingVertical: spacing.huge,
+    paddingVertical: spacing.xl,
   },
   configHeader: {
     alignItems: "center",

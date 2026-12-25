@@ -1,6 +1,6 @@
 import { getRootCategories, isDataReady, getDailySutta, getReadingLogs, type ReadingLog } from "@/services/DataService";
 import { loadRetreatMode, saveRetreatMode } from "@/services/PracticeJournalService";
-import { checkForUpdates, syncData } from "@/services/SyncService";
+import { syncData } from "@/services/SyncService";
 import { useTheme } from "@/theme/ThemeContext";
 import { radius, spacing } from "@/theme/tokens";
 import { Stack, useFocusEffect, useRouter } from "expo-router";
@@ -109,13 +109,9 @@ export default function HomeScreen() {
       setShowSyncDialog(true);
     } else {
       loadCategories();
-      // Perform background update check asynchronously without blocking UI or category rendering
-      checkForUpdates(() => {
-        setShowSyncDialog(true);
-        handleSync();
-      }).catch(err => console.log("Background update check ignored:", err));
+      // Updates are checked and downloaded silently in the background by _layout.tsx
     }
-  }, [loadCategories, handleSync]);
+  }, [loadCategories]);
 
   useEffect(() => {
     let isMounted = true;

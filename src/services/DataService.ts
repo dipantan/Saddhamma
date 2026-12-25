@@ -881,9 +881,17 @@ export async function getSuttaContent(
       let parsedRoot: Record<string, string> = {};
       let parsedTrans: Record<string, string> = {};
       let parsedComment: Record<string, string> = {};
+      let parsedHtml: Record<string, string> = {};
       try { if (contentRow.root_text) parsedRoot = JSON.parse(contentRow.root_text); } catch {}
       try { if (contentRow.translation_text) parsedTrans = JSON.parse(contentRow.translation_text); } catch {}
       try { if (contentRow.comment_text) parsedComment = JSON.parse(contentRow.comment_text); } catch {}
+      try {
+        if (typeof contentRow.html_text === "string" && contentRow.html_text.trim()) {
+          parsedHtml = JSON.parse(contentRow.html_text);
+        } else if (contentRow.html_text && typeof contentRow.html_text === "object") {
+          parsedHtml = contentRow.html_text;
+        }
+      } catch {}
 
       const resolvedRootLang =
         contentRow.root_lang && contentRow.root_lang !== "pli"
@@ -899,7 +907,7 @@ export async function getSuttaContent(
         root_text: parsedRoot,
         translation_text: parsedTrans,
         comment_text: parsedComment,
-        html_text: contentRow.html_text || {},
+        html_text: parsedHtml,
         author_uid: contentRow.author_uid || author,
         root_lang: resolvedRootLang,
       };

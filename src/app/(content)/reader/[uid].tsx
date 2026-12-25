@@ -224,11 +224,12 @@ export default function ReaderScreen() {
 
   // Build aligned or proportionally interleaved bilingual segments
   const displaySegments = useMemo(() => {
-    if (!data) return [] as { segId: string; root?: string; trans?: string; comment?: string }[];
+    if (!data) return [] as { segId: string; root?: string; trans?: string; comment?: string; html?: string }[];
 
     const rootMap = isRootScriptAllowed ? data.root_text || {} : {};
     const transMap = data.translation_text || {};
     const commentMap = data.comment_text || {};
+    const htmlMap = (data.html_text && typeof data.html_text === "object") ? data.html_text : {};
 
     const rootKeys = sortSegmentKeys(Object.keys(rootMap));
     const transKeys = sortSegmentKeys(Object.keys(transMap));
@@ -244,13 +245,14 @@ export default function ReaderScreen() {
         root: rootMap[segId],
         trans: transMap[segId],
         comment: commentMap[segId],
+        html: htmlMap[segId],
       }));
     }
 
     // Non-aligned bilingual texts (e.g. Abhidhamma Bilara Pali + Legacy HTML, or downloaded HTML pairs)
     const R = rootKeys.length;
     const T = transKeys.length;
-    const items: { segId: string; root?: string; trans?: string; comment?: string }[] = [];
+    const items: { segId: string; root?: string; trans?: string; comment?: string; html?: string }[] = [];
 
     if (R >= T) {
       for (let j = 0; j < T; j++) {
@@ -264,6 +266,7 @@ export default function ReaderScreen() {
             segId: rKey,
             root: rootMap[rKey],
             comment: commentMap[rKey],
+            html: htmlMap[rKey],
           });
         }
 
@@ -273,6 +276,7 @@ export default function ReaderScreen() {
           root: rootMap[rLast],
           trans: transMap[tKey],
           comment: commentMap[tKey] ?? commentMap[rLast],
+          html: htmlMap[tKey] ?? htmlMap[rLast],
         });
       }
     } else {
@@ -287,6 +291,7 @@ export default function ReaderScreen() {
           root: rootMap[rKey],
           trans: transMap[tFirst],
           comment: commentMap[tFirst] ?? commentMap[rKey],
+          html: htmlMap[tFirst] ?? htmlMap[rKey],
         });
 
         for (let j = start + 1; j < end; j++) {
@@ -295,6 +300,7 @@ export default function ReaderScreen() {
             segId: tKey,
             trans: transMap[tKey],
             comment: commentMap[tKey],
+            html: htmlMap[tKey],
           });
         }
       }
@@ -750,12 +756,13 @@ export default function ReaderScreen() {
   }, [data]);
 
   const renderSegment = useCallback(
-    ({ item }: { item: { segId: string; root?: string; trans?: string; comment?: string } }) => (
+    ({ item }: { item: { segId: string; root?: string; trans?: string; comment?: string; html?: string } }) => (
       <SegmentItem
         segId={item.segId}
         root={item.root}
         trans={item.trans}
         comment={item.comment}
+        html={item.html}
         colors={colors}
         fontSize={fontSize}
         showPali={isRootScriptAllowed && (showPali || !hasTranslation)}
@@ -1374,7 +1381,7 @@ export default function ReaderScreen() {
           onRequestClose={() => setEditingNoteSegmentId(null)}
         >
           <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            behavior="padding"
             style={styles.modalOverlay}
           >
             <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
@@ -1852,11 +1859,64 @@ export default function ReaderScreen() {
   );
 }
 
+interface SegmentFormat {
+  isParagraphStart: boolean;
+  isVerseLine: boolean;
+  isSpeaker: boolean;
+  isEvam: boolean;
+  isNamo: boolean;
+  isEndSutta: boolean;
+  isEndSection: boolean;
+  isEndMajor: boolean;
+  isUddana: boolean;
+  isPe: boolean;
+  isRule: boolean;
+  isSubRule: boolean;
+  isHeading: boolean;
+}
+
+function parseSegmentFormat(html?: string): SegmentFormat {
+  if (!html) {
+    return {
+      isParagraphStart: false,
+      isVerseLine: false,
+      isSpeaker: false,
+      isEvam: false,
+      isNamo: false,
+      isEndSutta: false,
+      isEndSection: false,
+      isEndMajor: false,
+      isUddana: false,
+      isPe: false,
+      isRule: false,
+      isSubRule: false,
+      isHeading: false,
+    };
+  }
+  const h = html.toLowerCase();
+  return {
+    isParagraphStart: /<p[\s>]/.test(h) || /<blockquote[\s>]/.test(h),
+    isVerseLine: h.includes("verse-line") || h.includes("gatha"),
+    isSpeaker: /class=['"][^'"]*\bspeaker\b/.test(h),
+    isEvam: /class=['"][^'"]*\bevam\b/.test(h),
+    isNamo: /class=['"][^'"]*\bnamo\b/.test(h),
+    isEndSutta: /class=['"][^'"]*\bendsutta\b/.test(h),
+    isEndSection: /class=['"][^'"]*\b(endsection|endsubsection|end)\b/.test(h),
+    isEndMajor: /class=['"][^'"]*\b(endvagga|endbook|endkanda)\b/.test(h),
+    isUddana: /class=['"][^'"]*\buddana/.test(h),
+    isPe: /class=['"][^'"]*\b(pe|expansion-instructions)\b/.test(h),
+    isRule: /class=['"][^'"]*\brule\b/.test(h),
+    isSubRule: /class=['"][^'"]*\b(subrule|kamma)\b/.test(h),
+    isHeading: /<h[1-6][\s>]/.test(h),
+  };
+}
+
 interface SegmentItemProps {
   segId: string;
   root?: string;
   trans?: string;
   comment?: string;
+  html?: string;
   colors: any;
   fontSize: number;
   showPali: boolean;
@@ -1879,6 +1939,7 @@ const SegmentItem = React.memo(
     root,
     trans,
     comment,
+    html,
     colors,
     fontSize,
     showPali,
@@ -2077,6 +2138,22 @@ const SegmentItem = React.memo(
     const activeNoteText = annotation?.note || userNote;
     const cardAccentColor = annotation ? getHighlightAccent(annotation.color) : colors.primary;
 
+    const fmt = parseSegmentFormat(html);
+    const isCenteredBlock = fmt.isNamo || fmt.isEndSutta || fmt.isEndSection || fmt.isEndMajor;
+    const semanticTextAlign = isCenteredBlock ? "center" : undefined;
+    const semanticFontStyle =
+      fmt.isNamo || fmt.isSpeaker || fmt.isEndSection || fmt.isPe ? "italic" : undefined;
+    const semanticFontWeight = fmt.isEndSutta || fmt.isRule || fmt.isHeading
+      ? "700"
+      : fmt.isSubRule
+        ? "600"
+        : undefined;
+    const semanticTextTransform = fmt.isEndMajor ? "uppercase" : undefined;
+    const semanticLetterSpacing = fmt.isEndMajor ? 1 : fmt.isEvam ? 0.6 : undefined;
+    const semanticTextColor =
+      fmt.isPe || fmt.isUddana || isCenteredBlock ? colors.textSecondary : undefined;
+    const semanticFontSizeOffset = fmt.isUddana ? -2 : fmt.isHeading ? 2 : 0;
+
     return (
       <Pressable
         onLongPress={() => onSegmentPress(segId)}
@@ -2084,6 +2161,15 @@ const SegmentItem = React.memo(
         style={({ pressed }) => [
           styles.bodySegment,
           {
+            marginTop: fmt.isEndSutta
+              ? spacing.xl
+              : fmt.isParagraphStart
+                ? spacing.md
+                : fmt.isVerseLine
+                  ? 2
+                  : 0,
+            paddingTop: fmt.isVerseLine ? 2 : undefined,
+            paddingBottom: fmt.isVerseLine ? 2 : undefined,
             backgroundColor: isPlaying
               ? (isDark ? "rgba(32, 138, 239, 0.18)" : "rgba(32, 138, 239, 0.1)")
               : (highlightBg ? highlightBg : (pressed ? colors.surfaceVariant : "transparent")),
@@ -2102,17 +2188,27 @@ const SegmentItem = React.memo(
             </Text>
           </View>
         )}
-        <View style={styles.segmentContent}>
-          <Text selectable={false} style={{ width: "100%" }}>
+        <View
+          style={[
+            styles.segmentContent,
+            fmt.isVerseLine && !isCenteredBlock && { marginLeft: spacing.lg },
+            fmt.isSpeaker && { paddingLeft: spacing.xl },
+          ]}
+        >
+          <Text selectable={false} style={{ width: "100%", textAlign: semanticTextAlign }}>
             {showPali && root && !isDuplicate && (
               <Text
                 style={[
                   styles.bodyText,
                   styles.paliText,
                   {
-                    color: colors.textPali,
-                    fontSize: fontSize - 1.5,
-                    lineHeight: (fontSize - 1.5) * 1.5,
+                    color: semanticTextColor ?? colors.textPali,
+                    fontSize: Math.max(12, fontSize - 1.5 + semanticFontSizeOffset),
+                    lineHeight: Math.max(12, fontSize - 1.5 + semanticFontSizeOffset) * 1.5,
+                    fontStyle: semanticFontStyle ?? "italic",
+                    fontWeight: semanticFontWeight,
+                    textTransform: semanticTextTransform,
+                    letterSpacing: semanticLetterSpacing,
                   },
                 ]}
               >
@@ -2125,9 +2221,13 @@ const SegmentItem = React.memo(
                 style={[
                   styles.bodyText,
                   {
-                    color: colors.textPrimary,
-                    fontSize,
-                    lineHeight: fontSize * 1.6,
+                    color: semanticTextColor ?? colors.textPrimary,
+                    fontSize: Math.max(12, fontSize + semanticFontSizeOffset),
+                    lineHeight: Math.max(12, fontSize + semanticFontSizeOffset) * 1.6,
+                    fontStyle: semanticFontStyle,
+                    fontWeight: semanticFontWeight,
+                    textTransform: semanticTextTransform,
+                    letterSpacing: semanticLetterSpacing,
                   },
                 ]}
               >

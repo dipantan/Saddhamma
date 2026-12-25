@@ -9,6 +9,8 @@ const GITHUB_RELEASE_BASE = "https://github.com/dipantan/suttacentral-api-server
 const RELEASE_BASES = [R2_BASE, GITHUB_RELEASE_BASE];
 
 const CACHE_ZIP_PATH = `${Paths.cache.uri}sutta_db.zip`;
+const PENDING_ZIP_PATH = `${Paths.cache.uri}sutta_db_pending.zip`;
+const PENDING_VERSION_PATH = `${Paths.cache.uri}sutta_db_pending_version.json`;
 const STAGING_DIR_URI = `${Paths.cache.uri}sqlite_staging/`;
 const DATA_DIR_URI = `${Paths.document.uri}sutta_data/`;
 const VERSION_PATH = `${DATA_DIR_URI}version.json`;
@@ -16,10 +18,22 @@ const VERSION_PATH = `${DATA_DIR_URI}version.json`;
 const SYNC_NOTIF_ID = "sutta-library-sync-status";
 
 let isSyncActive = false;
+let isSilentSyncActive = false;
+let isApplyingPendingUpdate = false;
 let activeNotificationPromise: Promise<void> | null = null;
 
 export function isSyncInProgress(): boolean {
-  return isSyncActive;
+  return isSyncActive || isApplyingPendingUpdate;
+}
+
+export async function hasPendingDatabaseUpdate(): Promise<boolean> {
+  try {
+    const pendingZip = new ExpoFile(PENDING_ZIP_PATH);
+    const pendingVer = new ExpoFile(PENDING_VERSION_PATH);
+    return (await pendingZip.exists) && (await pendingVer.exists);
+  } catch {
+    return false;
+  }
 }
 
 async function setupSyncNotificationChannel() {
@@ -242,8 +256,9 @@ export async function syncData(
     onProgress({ percent: 0, message: "Connecting to server...", stage: 'downloading' });
     updateSyncNotification("Sutta Library Sync", "Connecting to server...");
 
-    // Release any open SQLite connection before downloading/replacing the DB
-    await closeDb();
+    // Note: Keep the existing DB connection intact during the network download
+    // to avoid SQLite close/SSL native races (SADDHAMMA-6 / SADDHAMMA-36).
+    // The DB is closed right before extracting and swapping the file.
 
     const cacheZipFile = new ExpoFile(CACHE_ZIP_PATH);
     if (await cacheZipFile.exists) {
@@ -412,5 +427,164 @@ export async function syncData(
       { cancelable: true }
     );
     return false;
+  }
+}
+
+/**
+ * Applies a previously downloaded pending database bundle safely (called before/during restart).
+ * Returns true if an update was applied.
+ */
+export async function applyPendingDatabaseUpdate(): Promise<boolean> {
+  if (isApplyingPendingUpdate) return false;
+  try {
+    const pendingZip = new ExpoFile(PENDING_ZIP_PATH);
+    const pendingVer = new ExpoFile(PENDING_VERSION_PATH);
+    if (!(await pendingZip.exists) || !(await pendingVer.exists)) {
+      return false;
+    }
+
+    isApplyingPendingUpdate = true;
+    const versionRaw = await pendingVer.text();
+    const versionInfo: VersionInfo = JSON.parse(versionRaw);
+
+    console.log("[SilentSync] Applying staged database update...");
+    await closeDb();
+
+    const stagingDir = new Directory(STAGING_DIR_URI);
+    if (await stagingDir.exists) {
+      try { await stagingDir.delete(); } catch {}
+    }
+    await stagingDir.create({ intermediates: true });
+
+    await unzip(pendingZip.uri, stagingDir.uri);
+
+    const stagedDbFile = new ExpoFile(stagingDir, "sutta_db.sqlite");
+    if (!(await stagedDbFile.exists)) {
+      throw new Error("Staged archive did not contain sutta_db.sqlite");
+    }
+
+    const sqliteDirUri = getSqliteDirUri();
+    const sqliteDir = new Directory(sqliteDirUri);
+    if (!(await sqliteDir.exists)) {
+      await sqliteDir.create({ intermediates: true });
+    }
+
+    for (const sidecarName of ["sutta_db.sqlite-wal", "sutta_db.sqlite-shm", "sutta_db.sqlite-journal"]) {
+      try {
+        const sidecarFile = new ExpoFile(sqliteDir, sidecarName);
+        if (await sidecarFile.exists) await sidecarFile.delete();
+      } catch {}
+    }
+
+    const targetDbFile = new ExpoFile(sqliteDir, "sutta_db.sqlite");
+    if (await targetDbFile.exists) {
+      try { await targetDbFile.delete(); } catch {}
+    }
+    await stagedDbFile.move(targetDbFile);
+
+    // Clean up staging and pending artifacts
+    try { await stagingDir.delete(); } catch {}
+    try { await pendingZip.delete(); } catch {}
+    try { await pendingVer.delete(); } catch {}
+
+    // Verify reopened database before recording new version
+    const db = await getDb();
+    const countCheck = await db.getFirstAsync<{ count: number }>("SELECT count(*) as count FROM sutta_index");
+    if ((countCheck?.count || 0) === 0) {
+      throw new Error("Applied staged database is empty.");
+    }
+
+    const dataDir = new Directory(DATA_DIR_URI);
+    if (!(await dataDir.exists)) {
+      await dataDir.create({ intermediates: true });
+    }
+    const versionFile = new ExpoFile(VERSION_PATH);
+    await versionFile.write(JSON.stringify(versionInfo));
+
+    console.log("[SilentSync] Staged database update applied successfully.");
+    return true;
+  } catch (error) {
+    console.warn("[SilentSync] Failed to apply pending database update:", error);
+    // Clean up broken staged artifacts so we don't retry-loop on crash
+    try {
+      const pendingZip = new ExpoFile(PENDING_ZIP_PATH);
+      if (await pendingZip.exists) await pendingZip.delete();
+    } catch {}
+    try {
+      const pendingVer = new ExpoFile(PENDING_VERSION_PATH);
+      if (await pendingVer.exists) await pendingVer.delete();
+    } catch {}
+    return false;
+  } finally {
+    isApplyingPendingUpdate = false;
+  }
+}
+
+/**
+ * Checks for a newer Sutta DB release and silently downloads it to a staging file
+ * without interrupting reading or closing the active database connection.
+ * Returns the staged VersionInfo when ready to apply on restart, or null otherwise.
+ */
+export async function silentBackgroundSync(): Promise<VersionInfo | null> {
+  if (isSyncActive || isSilentSyncActive) return null;
+
+  try {
+    const ready = await isDataReady();
+    if (!ready) return null;
+
+    isSilentSyncActive = true;
+
+    const latest = await fetchVersionWithFallback(10000);
+    const local = await getLocalVersion();
+
+    if (
+      local &&
+      local.commit === latest.commit &&
+      Boolean(local.sqlite_bundle) === Boolean(latest.sqlite_bundle)
+    ) {
+      return null;
+    }
+
+    // Check if this exact version is already staged and ready to apply
+    const pendingZip = new ExpoFile(PENDING_ZIP_PATH);
+    const pendingVer = new ExpoFile(PENDING_VERSION_PATH);
+    if ((await pendingZip.exists) && (await pendingVer.exists)) {
+      try {
+        const staged: VersionInfo = JSON.parse(await pendingVer.text());
+        if (staged.commit === latest.commit) {
+          return staged;
+        }
+      } catch {}
+    }
+
+    console.log("[SilentSync] New database update found, downloading silently in background...");
+    for (const base of RELEASE_BASES) {
+      if (await pendingZip.exists) {
+        try { await pendingZip.delete(); } catch {}
+      }
+
+      try {
+        const downloadTask = ExpoFile.createDownloadTask(`${base}/sutta_db.zip`, pendingZip);
+        const downloaded = await downloadTask.downloadAsync();
+        if (downloaded) {
+          await pendingVer.write(JSON.stringify(latest));
+          console.log("[SilentSync] Background download complete and staged for restart.");
+          return latest;
+        }
+      } catch (err) {
+        console.warn(`[SilentSync] Download failed from ${base}, trying next mirror...`, err);
+      }
+    }
+
+    // Cleanup incomplete zip if all mirrors failed
+    if (await pendingZip.exists) {
+      try { await pendingZip.delete(); } catch {}
+    }
+    return null;
+  } catch (error) {
+    console.log("[SilentSync] Skipped (offline or error):", error);
+    return null;
+  } finally {
+    isSilentSyncActive = false;
   }
 }

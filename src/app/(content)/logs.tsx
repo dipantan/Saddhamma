@@ -905,73 +905,79 @@ export default function PracticeLogsScreen() {
         onRequestClose={() => setShowManualModal(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          behavior="padding"
           style={styles.modalOverlay}
         >
           <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
-            <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
-              Log Meditation Session
-            </Text>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+            >
+              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
+                Log Meditation Session
+              </Text>
 
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>Duration (minutes)</Text>
-              <TextInput
-                style={[
-                  styles.textInput,
-                  {
-                    color: colors.textPrimary,
-                    borderColor: colors.divider,
-                    backgroundColor: colors.background,
-                  },
-                ]}
-                keyboardType="numeric"
-                placeholder="e.g. 20"
-                placeholderTextColor={colors.textTertiary}
-                value={manualMinutes}
-                onChangeText={setManualMinutes}
-                autoFocus
-              />
-            </View>
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>Duration (minutes)</Text>
+                <TextInput
+                  style={[
+                    styles.textInput,
+                    {
+                      color: colors.textPrimary,
+                      borderColor: colors.divider,
+                      backgroundColor: colors.background,
+                    },
+                  ]}
+                  keyboardType="numeric"
+                  placeholder="e.g. 20"
+                  placeholderTextColor={colors.textTertiary}
+                  value={manualMinutes}
+                  onChangeText={setManualMinutes}
+                  autoFocus
+                />
+              </View>
 
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>Notes (optional)</Text>
-              <TextInput
-                style={[
-                  styles.textInput,
-                  styles.textArea,
-                  {
-                    color: colors.textPrimary,
-                    borderColor: colors.divider,
-                    backgroundColor: colors.background,
-                  },
-                ]}
-                multiline
-                numberOfLines={3}
-                placeholder="How was the concentration? Hindrances faced? Insights?"
-                placeholderTextColor={colors.textTertiary}
-                value={manualNotes}
-                onChangeText={setManualNotes}
-              />
-            </View>
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>Notes (optional)</Text>
+                <TextInput
+                  style={[
+                    styles.textInput,
+                    styles.textArea,
+                    {
+                      color: colors.textPrimary,
+                      borderColor: colors.divider,
+                      backgroundColor: colors.background,
+                    },
+                  ]}
+                  multiline
+                  numberOfLines={3}
+                  placeholder="How was the concentration? Hindrances faced? Insights?"
+                  placeholderTextColor={colors.textTertiary}
+                  value={manualNotes}
+                  onChangeText={setManualNotes}
+                />
+              </View>
 
-            <View style={styles.modalButtons}>
-              <Pressable
-                style={[styles.modalBtn, { backgroundColor: colors.surfaceVariant }]}
-                onPress={() => {
-                  setShowManualModal(false);
-                  setManualMinutes("");
-                  setManualNotes("");
-                }}
-              >
-                <Text style={[styles.modalBtnText, { color: colors.textSecondary }]}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.modalBtn, { backgroundColor: colors.primary }]}
-                onPress={handleSaveManualLog}
-              >
-                <Text style={[styles.modalBtnText, { color: colors.textInverse }]}>Save</Text>
-              </Pressable>
-            </View>
+              <View style={styles.modalButtons}>
+                <Pressable
+                  style={[styles.modalBtn, { backgroundColor: colors.surfaceVariant }]}
+                  onPress={() => {
+                    setShowManualModal(false);
+                    setManualMinutes("");
+                    setManualNotes("");
+                  }}
+                >
+                  <Text style={[styles.modalBtnText, { color: colors.textSecondary }]}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.modalBtn, { backgroundColor: colors.primary }]}
+                  onPress={handleSaveManualLog}
+                >
+                  <Text style={[styles.modalBtnText, { color: colors.textInverse }]}>Save</Text>
+                </Pressable>
+              </View>
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>

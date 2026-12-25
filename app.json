@@ -36,6 +36,7 @@
       ],
       "expo-sqlite",
       "expo-font",
+      "expo-audio",
       [
         "expo-build-properties",
         {
@@ -52,7 +53,15 @@
           "url": "https://sentry.io/",
           "note": "Use SENTRY_AUTH_TOKEN env to authenticate with Sentry.",
           "project": "saddhamma",
-          "organization": "dipantan"
+          "organization": "dipantan",
+          "experimental_android": {
+            "enableAndroidGradlePlugin": true,
+            "includeProguardMapping": true,
+            "autoUploadProguardMapping": true,
+            "uploadNativeSymbols": true,
+            "autoUploadNativeSymbols": true,
+            "includeNativeSources": true
+          }
         }
       ]
     ],
