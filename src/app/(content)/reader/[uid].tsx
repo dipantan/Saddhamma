@@ -25,6 +25,11 @@ import * as Speech from "expo-speech";
 import {
   DEFAULT_KOKORO_VOICE,
   KOKORO_ENGLISH_VOICES,
+  buildSuttaCacheKey,
+  ensureSuttaCacheDir,
+  getCachedSegmentUri,
+  isSuttaAudioCached,
+  markSuttaAudioCached,
   ttsManager,
   type TTSVoiceOption,
 } from "@/features/tts";
@@ -175,6 +180,9 @@ export default function ReaderScreen() {
   const [selectedVoice, setSelectedVoice] = useState<Speech.Voice | null>(null);
   const [isKokoroInstalled, setIsKokoroInstalled] = useState(false);
   const [selectedKokoroVoice, setSelectedKokoroVoice] = useState<TTSVoiceOption>(DEFAULT_KOKORO_VOICE);
+  const [isCachingAudio, setIsCachingAudio] = useState(false);
+  const [cacheProgress, setCacheProgress] = useState<{ done: number; total: number }>({ done: 0, total: 0 });
+  const cacheCancelRef = useRef(false);
   const [isVoicesModalVisible, setIsVoicesModalVisible] = useState(false);
   const [isTtsSettingsVisible, setIsTtsSettingsVisible] = useState(false);
   const [isMemorizeMode, setIsMemorizeMode] = useState(false);
@@ -389,6 +397,7 @@ export default function ReaderScreen() {
     const sessionRef = ttsSessionRef;
     return () => {
       mounted = false;
+      cacheCancelRef.current = true;
       sessionRef.current++;
       ttsManager.stop().catch(err => console.error("Error stopping TTS on unmount:", err));
     };
@@ -420,25 +429,33 @@ export default function ReaderScreen() {
     await ttsManager.stop();
     if (sessionId !== ttsSessionRef.current) return;
 
+    if (isKokoroInstalled) {
+      const cacheKey = buildSuttaCacheKey(uid || "sutta", selectedKokoroVoice.id, rate);
+      const cachedUri = getCachedSegmentUri(cacheKey, indexToSpeak);
+      const isCached = await isSuttaAudioCached(cacheKey, speakableItems.length);
+      if (isCached && sessionId === ttsSessionRef.current) {
+        await ttsManager.playCachedFile(cachedUri, {
+          onDone: () => {
+            if (sessionId === ttsSessionRef.current) {
+              speakCurrentItemRef.current(indexToSpeak + 1);
+            }
+          },
+          onError: (err) => {
+            console.error("Cached TTS play error:", err);
+            if (sessionId === ttsSessionRef.current) {
+              setIsPlaying(false);
+            }
+          },
+        });
+        return;
+      }
+    }
+
     await ttsManager.speak(item.text, {
       pitch,
       speed: rate,
       voiceId: isKokoroInstalled ? selectedKokoroVoice.id : selectedVoice?.identifier,
       speakerId: isKokoroInstalled ? selectedKokoroVoice.speakerId : undefined,
-      onStart: () => {
-        if (sessionId === ttsSessionRef.current && isKokoroInstalled) {
-          // 2-segment look-ahead so short headings/lines never cause pauses
-          for (let offset = 1; offset <= 2; offset++) {
-            const upcoming = speakableItems[indexToSpeak + offset];
-            if (upcoming) {
-              ttsManager.prefetch(upcoming.text, {
-                speed: rate,
-                speakerId: selectedKokoroVoice.speakerId,
-              });
-            }
-          }
-        }
-      },
       onDone: () => {
         if (sessionId === ttsSessionRef.current) {
           speakCurrentItemRef.current(indexToSpeak + 1);
@@ -453,7 +470,7 @@ export default function ReaderScreen() {
         }
       },
     });
-  }, [speakableItems, pitch, rate, selectedVoice, isKokoroInstalled, selectedKokoroVoice]);
+  }, [speakableItems, pitch, rate, selectedVoice, isKokoroInstalled, selectedKokoroVoice, uid]);
 
   // Keep ref updated
   useEffect(() => {
@@ -514,17 +531,52 @@ export default function ReaderScreen() {
   }, [currentTtsIndex, speakableItems, isPlaying, speakCurrentItem]);
 
   const handleCloseTts = useCallback(async () => {
+    cacheCancelRef.current = true;
     ttsSessionRef.current++;
     await ttsManager.stop();
+    setIsCachingAudio(false);
     setIsPlaying(false);
     setIsTtsActive(false);
   }, []);
 
-  const handleActivateTts = useCallback(() => {
+  const handleActivateTts = useCallback(async () => {
     setIsTtsActive(true);
+    cacheCancelRef.current = false;
+
+    if (isKokoroInstalled && speakableItems.length > 0) {
+      const cacheKey = buildSuttaCacheKey(uid || "sutta", selectedKokoroVoice.id, rate);
+      const alreadyCached = await isSuttaAudioCached(cacheKey, speakableItems.length);
+
+      if (!alreadyCached) {
+        setIsCachingAudio(true);
+        setIsPlaying(false);
+        setCacheProgress({ done: 0, total: speakableItems.length });
+        try {
+          await ensureSuttaCacheDir(cacheKey);
+          for (let i = 0; i < speakableItems.length; i++) {
+            if (cacheCancelRef.current) return;
+            const segUri = getCachedSegmentUri(cacheKey, i);
+            await ttsManager.synthesizeToPath(speakableItems[i].text, segUri, {
+              speed: rate,
+              speakerId: selectedKokoroVoice.speakerId,
+            });
+            if (cacheCancelRef.current) return;
+            setCacheProgress({ done: i + 1, total: speakableItems.length });
+          }
+          await markSuttaAudioCached(cacheKey, speakableItems.length);
+        } catch (err) {
+          console.error("Failed to pre-cache sutta audio:", err);
+          if (cacheCancelRef.current) return;
+        } finally {
+          setIsCachingAudio(false);
+        }
+      }
+    }
+
+    if (cacheCancelRef.current) return;
     setIsPlaying(true);
     speakCurrentItem(0);
-  }, [speakCurrentItem]);
+  }, [speakCurrentItem, isKokoroInstalled, speakableItems, uid, selectedKokoroVoice, rate]);
 
   // Re-run segment speaker if voice settings change on the fly while playing
   const prevVoiceConfigRef = useRef({
@@ -1688,6 +1740,11 @@ export default function ReaderScreen() {
           <View style={styles.ttsHeaderRow}>
             <View style={{ flexDirection: "row", alignItems: "center" }}>
               <Ionicons name="headset-outline" size={16} color={colors.primary} style={{ marginRight: 6 }} />
+              {isCachingAudio && (
+                <Text style={{ fontSize: 12, fontWeight: "600", color: colors.primary }}>
+                  Preparing offline audio… {cacheProgress.done} / {cacheProgress.total}
+                </Text>
+              )}
               <Text style={[styles.ttsProgressText, { color: colors.textSecondary }]}>
                 Segment {currentTtsIndex + 1} of {speakableItems.length}
               </Text>

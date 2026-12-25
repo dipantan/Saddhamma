@@ -94,6 +94,26 @@ class TTSManagerService implements TTSManager {
     this.sherpaAdapter.prefetch(processedText, options).catch(() => {});
   }
 
+  /**
+   * Synthesizes a single segment directly to a persistent cache file (Kokoro only).
+   */
+  async synthesizeToPath(
+    text: string,
+    destinationUri: string,
+    options?: TTSSpeakOptions
+  ): Promise<void> {
+    const processedText = prepareTextForTTS(text);
+    if (!processedText.trim()) return;
+    await this.sherpaAdapter.synthesizeToPath(processedText, destinationUri, options);
+  }
+
+  /**
+   * Plays a pre-cached persistent WAV file with zero synthesis overhead.
+   */
+  async playCachedFile(wavUri: string, options?: TTSSpeakOptions): Promise<void> {
+    await this.sherpaAdapter.playCachedFile(wavUri, options);
+  }
+
   async pause(): Promise<void> {
     await this.activeAdapter.pause();
   }

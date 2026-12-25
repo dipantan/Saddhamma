@@ -8,6 +8,16 @@ export {
   cleanForSpeech,
   prepareTextForTTS,
 } from "./services/TTSTextProcessor";
+export {
+  TTS_AUDIO_CACHE_ROOT_URI,
+  buildSuttaCacheKey,
+  getSuttaCacheDirUri,
+  getCachedSegmentUri,
+  isSuttaAudioCached,
+  markSuttaAudioCached,
+  ensureSuttaCacheDir,
+  clearAllCachedSuttaAudio,
+} from "./services/TTSAudioCache";
 export { useTTSModel } from "./hooks/useTTSModel";
 export { ModelDownloadScreen } from "./components/ModelDownloadScreen";
 export {

@@ -72,6 +72,52 @@ export class SherpaTTSAdapter implements TTSManager {
   }
 
   /**
+   * Generates a single segment WAV directly to a persistent destination URI.
+   */
+  async synthesizeToPath(
+    text: string,
+    destinationUri: string,
+    options?: TTSSpeakOptions
+  ): Promise<void> {
+    await this.runSerialized(async () => {
+      await this.synthesizeToFile(text, options, destinationUri);
+    });
+  }
+
+  /**
+   * Plays a pre-generated persistent WAV file immediately with zero synthesis overhead.
+   */
+  async playCachedFile(wavUri: string, options?: TTSSpeakOptions): Promise<void> {
+    await this.stop();
+    const runId = ++this.activeRunId;
+    this.isPaused = false;
+
+    try {
+      const player = createAudioPlayer(wavUri);
+      this.player = player;
+
+      const subscription = player.addListener("playbackStatusUpdate", (status) => {
+        if (runId !== this.activeRunId) {
+          subscription.remove();
+          return;
+        }
+        if (status.didJustFinish) {
+          subscription.remove();
+          options?.onDone?.();
+        }
+      });
+
+      player.play();
+      options?.onStart?.();
+    } catch (error) {
+      if (runId === this.activeRunId) {
+        options?.onError?.(error);
+      }
+      throw error;
+    }
+  }
+
+  /**
    * Pre-synthesizes a passage into a cached WAV file in the background.
    * Deduplicates in-flight work so speak() can await and reuse the exact same file.
    */
