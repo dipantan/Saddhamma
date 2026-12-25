@@ -170,7 +170,7 @@ export default function SearchScreen() {
           <Ionicons name="search" size={20} color={colors.textTertiary} style={styles.searchIcon} />
           <TextInput
             style={[styles.input, { color: colors.textPrimary }]}
-            placeholder="Search suttas…"
+            placeholder="Search suttas (e.g. MN 10, SN 56.11, breath)"
             placeholderTextColor={colors.textTertiary}
             value={query}
             onChangeText={handleTextChange}

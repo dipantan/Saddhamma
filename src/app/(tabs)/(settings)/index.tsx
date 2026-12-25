@@ -55,10 +55,10 @@ export default function SettingsScreen() {
   const [status, setStatus] = useState(isIndexingInProgress() ? "Indexing…" : "Idle");
 
   // Reader Preferences States
-  const [displayMode, setDisplayMode] = useState<"en" | "pli" | "bilingual">("bilingual");
-  const [showSegments, setShowSegments] = useState(true);
+  const [displayMode, setDisplayMode] = useState<"en" | "pli" | "bilingual">("en");
+  const [showSegments, setShowSegments] = useState(false);
   const [showComments, setShowComments] = useState(true);
-  const [fontSize, setFontSize] = useState(19);
+  const [fontSize, setFontSize] = useState(15);
 
   // Reminder States
   const [reminderEnabled, setReminderEnabled] = useState(false);
@@ -272,8 +272,8 @@ export default function SettingsScreen() {
   const handleDownloadDpd = () => {
     if (isDownloadingDpd) return;
     Alert.alert(
-      "Download Offline DPD",
-      "This downloads the full Digital Pāli Dictionary (~196 MB ZIP) for 100% offline Pāli lookup. Continue?",
+      "Download Offline Dictionary",
+      "Download the full Pāli dictionary (~196 MB) so you can look up words without internet. Continue?",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -289,10 +289,10 @@ export default function SettingsScreen() {
             const updated = await getOfflineDpdStatus();
             setDpdStatus(updated);
             Alert.alert(
-              ok ? "Offline DPD Ready" : "Download Failed",
+              ok ? "Offline Dictionary Ready" : "Download Failed",
               ok
-                ? "The Digital Pāli Dictionary is now installed for offline lookup."
-                : "Could not download the offline DPD database. Please check your connection and storage."
+                ? "The Pāli dictionary is now available offline."
+                : "Could not download the dictionary. Please check your internet connection and free storage."
             );
           },
         },
@@ -302,8 +302,8 @@ export default function SettingsScreen() {
 
   const handleRemoveDpd = () => {
     Alert.alert(
-      "Remove Offline DPD",
-      "Remove the downloaded offline DPD database? Online lookup & cached words will still work.",
+      "Remove Offline Dictionary",
+      "Delete the downloaded Pāli dictionary to free up storage? You can still look up words when online.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -602,44 +602,44 @@ export default function SettingsScreen() {
 
       <SectionHeader
         title="Backup & Restore"
-        subtitle="Save or restore bookmarks, notes, highlights & practice logs"
+        subtitle="Keep a safe copy of your notes, bookmarks & logs"
       />
       <View style={styles.section}>
         {renderSettingRow({
           icon: "folder-outline",
-          label: "Export Backup to Folder",
-          value: "SD Card / Drive / Local",
+          label: "Save Backup to Folder",
+          value: "Choose folder",
           disabled: isBackingUp,
           onPress: handleExportToFolder,
         })}
         {renderSettingRow({
           icon: "share-outline",
-          label: "Share Backup File",
-          value: "JSON",
+          label: "Share Backup",
+          value: "Share",
           disabled: isBackingUp,
           onPress: handleShareBackup,
         })}
         {renderSettingRow({
           icon: "cloud-download-outline",
-          label: "Restore from Backup File",
-          value: "Pick .json",
+          label: "Restore Backup",
+          value: "Choose file",
           disabled: isBackingUp,
           onPress: handleRestoreBackup,
         })}
       </View>
 
       <SectionHeader
-        title="Digital Pāli Dictionary (DPD)"
-        subtitle="Online API + local cache enabled by default; optional full offline DB"
+        title="Pāli Dictionary"
+        subtitle="Look up Pāli words while reading"
       />
       <View style={styles.section}>
         {renderSettingRow({
           icon: "book-outline",
-          label: dpdStatus.installed ? "Update Offline DPD" : "Download Offline DPD",
+          label: dpdStatus.installed ? "Update Offline Dictionary" : "Download Offline Dictionary",
           value: isDownloadingDpd
             ? dpdProgressMsg
             : dpdStatus.installed
-              ? `Installed (${dpdStatus.sizeMB ?? "~"} MB)`
+              ? `Ready (${dpdStatus.sizeMB ?? "~"} MB)`
               : "~196 MB",
           disabled: isDownloadingDpd,
           onPress: handleDownloadDpd,
@@ -647,8 +647,8 @@ export default function SettingsScreen() {
         {dpdStatus.installed &&
           renderSettingRow({
             icon: "trash-outline",
-            label: "Remove Offline DPD",
-            value: dpdStatus.tag || "Installed",
+            label: "Remove Offline Dictionary",
+            value: "Free space",
             disabled: isDownloadingDpd,
             onPress: handleRemoveDpd,
           })}
@@ -660,13 +660,6 @@ export default function SettingsScreen() {
           icon: "information-circle",
           label: "About Saddhamma",
           onPress: () => router.push("/(tabs)/(settings)/about" as any),
-        })}
-        {renderSettingRow({
-          icon: "search-outline",
-          label: "Rebuild Search Index",
-          value: isIndexing ? `${status} (${Math.round(progress * 100)}%)` : "Ready",
-          disabled: isIndexing,
-          onPress: handleStartIndexing,
         })}
         {renderSettingRow({
           icon: "shield-checkmark-outline",
@@ -682,15 +675,6 @@ export default function SettingsScreen() {
           icon: "heart-outline",
           label: "Support the Project",
           onPress: () => Linking.openURL("https://saddhamma.online/support.html"),
-        })}
-        {renderSettingRow({
-          icon: "document-text-outline",
-          label: "Diagnostic Crash Logs",
-          onPress: async () => {
-            const logs = await readLogs();
-            setLogContent(logs);
-            setShowLogModal(true);
-          },
         })}
       </View>
 

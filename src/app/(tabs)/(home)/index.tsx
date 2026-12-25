@@ -162,7 +162,7 @@ export default function HomeScreen() {
         options={{
           title: "Saddhamma",
           headerSearchBarOptions: {
-            placeholder: "Search Suttas…",
+            placeholder: "Search suttas (e.g. MN 10, SN 56.11, breath)",
             onSearchButtonPress: (e) =>
               router.push(`/search?q=${encodeURIComponent(e.nativeEvent.text)}`),
           },

@@ -30,7 +30,7 @@ export function ModelDownloadScreen() {
   const handleDelete = () => {
     Alert.alert(
       "Remove Offline Voice",
-      "Delete the downloaded Kokoro neural voice pack to free device storage? The reader will fall back to your device's built-in voice.",
+      "Delete the downloaded reading voice to free up storage? You can still listen using your device's built-in voice.",
       [
         { text: "Cancel", style: "cancel" },
         { text: "Delete", style: "destructive", onPress: () => deleteModel() },
@@ -44,10 +44,10 @@ export function ModelDownloadScreen() {
         <Ionicons name="mic-outline" size={22} color={colors.primary} style={{ marginRight: spacing.sm }} />
         <View style={{ flex: 1 }}>
           <Text style={[styles.title, { color: colors.textPrimary }]}>
-            Offline Neural Voice (Kokoro-82M)
+            Offline Reading Voice
           </Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-            Natural on-device English recitation via Sherpa-ONNX. Zero cloud calls or fees.
+            Natural English voices for listening to suttas and chanting without internet.
           </Text>
         </View>
       </View>

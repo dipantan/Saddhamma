@@ -149,10 +149,10 @@ export default function ReaderScreen() {
   const [selectedComment, setSelectedComment] = useState<string | null>(null);
 
   // Reader Settings
-  const [displayMode, setDisplayMode] = useState<"en" | "pli" | "bilingual">("bilingual");
-  const [showSegments, setShowSegments] = useState(true);
+  const [displayMode, setDisplayMode] = useState<"en" | "pli" | "bilingual">("en");
+  const [showSegments, setShowSegments] = useState(false);
   const [showComments, setShowComments] = useState(true);
-  const [fontSize, setFontSize] = useState(19);
+  const [fontSize, setFontSize] = useState(15);
   const [menuExpanded, setMenuExpanded] = useState(false);
   const [isBookmarked, setIsBookmarked] = useState(false);
 
