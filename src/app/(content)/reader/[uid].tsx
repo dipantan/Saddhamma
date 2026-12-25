@@ -23,6 +23,12 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Speech from "expo-speech";
 import {
+  DEFAULT_KOKORO_VOICE,
+  KOKORO_ENGLISH_VOICES,
+  ttsManager,
+  type TTSVoiceOption,
+} from "@/features/tts";
+import {
   ActivityIndicator,
   Alert,
   BackHandler,
@@ -167,6 +173,8 @@ export default function ReaderScreen() {
   const [rate, setRate] = useState(1.0);
   const [voices, setVoices] = useState<Speech.Voice[]>([]);
   const [selectedVoice, setSelectedVoice] = useState<Speech.Voice | null>(null);
+  const [isKokoroInstalled, setIsKokoroInstalled] = useState(false);
+  const [selectedKokoroVoice, setSelectedKokoroVoice] = useState<TTSVoiceOption>(DEFAULT_KOKORO_VOICE);
   const [isVoicesModalVisible, setIsVoicesModalVisible] = useState(false);
   const [isTtsSettingsVisible, setIsTtsSettingsVisible] = useState(false);
   const [isMemorizeMode, setIsMemorizeMode] = useState(false);
@@ -370,10 +378,19 @@ export default function ReaderScreen() {
   const ttsSessionRef = useRef(0);
 
   useEffect(() => {
+    let mounted = true;
+    ttsManager
+      .initialize()
+      .then(() => ttsManager.isModelInstalled())
+      .then((installed) => {
+        if (mounted) setIsKokoroInstalled(installed);
+      })
+      .catch(() => {});
     const sessionRef = ttsSessionRef;
     return () => {
+      mounted = false;
       sessionRef.current++;
-      Speech.stop().catch(err => console.error("Error stopping Speech on unmount:", err));
+      ttsManager.stop().catch(err => console.error("Error stopping TTS on unmount:", err));
     };
   }, []);
 
@@ -400,13 +417,28 @@ export default function ReaderScreen() {
       console.warn("FlatList scrollToIndex failed:", err);
     }
 
-    await Speech.stop();
+    await ttsManager.stop();
     if (sessionId !== ttsSessionRef.current) return;
 
-    Speech.speak(item.text, {
+    await ttsManager.speak(item.text, {
       pitch,
-      rate,
-      voice: selectedVoice?.identifier,
+      speed: rate,
+      voiceId: isKokoroInstalled ? selectedKokoroVoice.id : selectedVoice?.identifier,
+      speakerId: isKokoroInstalled ? selectedKokoroVoice.speakerId : undefined,
+      onStart: () => {
+        if (sessionId === ttsSessionRef.current && isKokoroInstalled) {
+          // 2-segment look-ahead so short headings/lines never cause pauses
+          for (let offset = 1; offset <= 2; offset++) {
+            const upcoming = speakableItems[indexToSpeak + offset];
+            if (upcoming) {
+              ttsManager.prefetch(upcoming.text, {
+                speed: rate,
+                speakerId: selectedKokoroVoice.speakerId,
+              });
+            }
+          }
+        }
+      },
       onDone: () => {
         if (sessionId === ttsSessionRef.current) {
           speakCurrentItemRef.current(indexToSpeak + 1);
@@ -415,13 +447,13 @@ export default function ReaderScreen() {
       onStopped: () => {
       },
       onError: (err) => {
-        console.error("Speech speak error:", err);
+        console.error("TTS speak error:", err);
         if (sessionId === ttsSessionRef.current) {
           setIsPlaying(false);
         }
       },
     });
-  }, [speakableItems, pitch, rate, selectedVoice]);
+  }, [speakableItems, pitch, rate, selectedVoice, isKokoroInstalled, selectedKokoroVoice]);
 
   // Keep ref updated
   useEffect(() => {
@@ -431,7 +463,7 @@ export default function ReaderScreen() {
   const handlePlayPause = useCallback(async () => {
     if (isPlaying) {
       ttsSessionRef.current++;
-      await Speech.stop();
+      await ttsManager.stop();
       setIsPlaying(false);
     } else {
       setIsPlaying(true);
@@ -483,7 +515,7 @@ export default function ReaderScreen() {
 
   const handleCloseTts = useCallback(async () => {
     ttsSessionRef.current++;
-    await Speech.stop();
+    await ttsManager.stop();
     setIsPlaying(false);
     setIsTtsActive(false);
   }, []);
@@ -1789,13 +1821,53 @@ export default function ReaderScreen() {
           <Pressable style={styles.sheetOverlay} onPress={() => setIsVoicesModalVisible(false)}>
             <Pressable style={[styles.menuModalContent, { backgroundColor: colors.surface, maxHeight: "50%" }]}>
               <View style={styles.sheetHeader}>
-                <Text style={[styles.sheetTitle, { color: colors.textPrimary }]}>Select English Voice</Text>
+                <Text style={[styles.sheetTitle, { color: colors.textPrimary }]}>
+                  {isKokoroInstalled ? "Offline Neural Voices (Kokoro)" : "Select English Voice"}
+                </Text>
                 <Pressable onPress={() => setIsVoicesModalVisible(false)} hitSlop={10}>
                   <Ionicons name="close" size={24} color={colors.textSecondary} />
                 </Pressable>
               </View>
 
-              {voices.length === 0 ? (
+              {isKokoroInstalled ? (
+                <View style={{ paddingBottom: spacing.xl }}>
+                  {KOKORO_ENGLISH_VOICES.map((voice) => {
+                    const isSelected = selectedKokoroVoice.id === voice.id;
+                    return (
+                      <Pressable
+                        key={voice.id}
+                        style={({ pressed }) => [
+                          styles.menuOptionRow,
+                          {
+                            opacity: pressed ? 0.7 : 1,
+                            backgroundColor: isSelected ? colors.primary + "12" : "transparent",
+                            borderRadius: radius.md,
+                            paddingHorizontal: spacing.sm,
+                            marginVertical: 2,
+                          }
+                        ]}
+                        onPress={() => {
+                          setSelectedKokoroVoice(voice);
+                          setIsVoicesModalVisible(false);
+                        }}
+                      >
+                        <Text style={{ fontSize: 20, marginRight: spacing.sm }}>🇬🇧</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.menuOptionText, { color: colors.textPrimary, fontWeight: isSelected ? "700" : "400" }]}>
+                            {voice.label}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: colors.textTertiary }}>
+                            Offline Neural • Kokoro-82M (int8)
+                          </Text>
+                        </View>
+                        {isSelected && (
+                          <Ionicons name="checkmark" size={18} color={colors.primary} />
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : voices.length === 0 ? (
                 <View style={{ paddingVertical: spacing.xl, alignItems: "center" }}>
                   <Text style={{ color: colors.textSecondary }}>No English voices found on device.</Text>
                 </View>

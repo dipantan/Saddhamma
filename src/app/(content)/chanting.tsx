@@ -1,9 +1,9 @@
 import { CHANTS, ChantItem } from "@/data/practiceData";
+import { ttsManager } from "@/features/tts";
 import { useTheme } from "@/theme";
 import { radius, spacing } from "@/theme/tokens";
 import { Ionicons } from "@expo/vector-icons";
 import { Stack, useRouter } from "expo-router";
-import * as Speech from "expo-speech";
 import { useEffect, useMemo, useState } from "react";
 import {
   Pressable,
@@ -35,8 +35,9 @@ export default function ChantingScreen() {
   };
 
   useEffect(() => {
+    ttsManager.initialize().catch(() => {});
     return () => {
-      Speech.stop().catch(() => {});
+      ttsManager.stop().catch(() => {});
     };
   }, []);
 
@@ -47,20 +48,20 @@ export default function ChantingScreen() {
 
   const handleToggleRecite = async (chant: ChantItem) => {
     if (playingId === chant.id) {
-      await Speech.stop();
+      await ttsManager.stop();
       setPlayingId(null);
       return;
     }
 
-    await Speech.stop();
+    await ttsManager.stop();
     setPlayingId(chant.id);
 
     const textToSpeak = chant.verses
       .map((v) => `${v.pali}\n${v.english}`)
       .join("\n\n");
 
-    Speech.speak(textToSpeak, {
-      rate: 0.9,
+    await ttsManager.speak(textToSpeak, {
+      speed: 0.9,
       onDone: () => setPlayingId((prev) => (prev === chant.id ? null : prev)),
       onStopped: () => setPlayingId((prev) => (prev === chant.id ? null : prev)),
       onError: () => setPlayingId((prev) => (prev === chant.id ? null : prev)),

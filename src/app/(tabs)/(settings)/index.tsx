@@ -1,4 +1,5 @@
 import { SectionHeader } from "@/components";
+import { ModelDownloadScreen } from "@/features/tts";
 import {
   addIndexListener,
   buildFullTextIndex,
@@ -25,6 +26,7 @@ import {
   type OfflineDpdStatus,
 } from "@/services/DpdService";
 import { loadRetreatMode, saveRetreatMode } from "@/services/PracticeJournalService";
+import { loadUposathaSettings, syncUposathaReminders } from "@/services/UposathaService";
 import { radius, spacing, useTheme, type ThemeMode } from "@/theme";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
@@ -263,6 +265,7 @@ export default function SettingsScreen() {
     } else {
       await syncSuttaReminders();
       await saveMindfulnessBellSettings(bellSettings);
+      await syncUposathaReminders(await loadUposathaSettings());
     }
   };
 
@@ -541,6 +544,14 @@ export default function SettingsScreen() {
             </Pressable>
           </View>
         </View>
+      </View>
+
+      <SectionHeader
+        title="Audio & Recitation"
+        subtitle="Offline neural voice for suttas and chanting"
+      />
+      <View style={styles.section}>
+        <ModelDownloadScreen />
       </View>
 
       <SectionHeader

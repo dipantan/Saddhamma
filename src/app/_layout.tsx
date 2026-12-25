@@ -167,6 +167,7 @@ function GlobalProgressBar() {
 function RootNavigator() {
   const { colors, isDark } = useTheme();
   const router = useRouter();
+  const [dbReadyToMount, setDbReadyToMount] = useState(false);
   const [applyingPendingDb, setApplyingPendingDb] = useState(false);
   
   useEffect(() => {
@@ -294,7 +295,8 @@ function RootNavigator() {
 
     const startBackgroundTasks = async () => {
       try {
-        // Apply any staged Sutta DB update FIRST on cold start before screens open SQLite
+        // Apply any staged Sutta DB update FIRST on cold start BEFORE mounting <Stack />
+        // (prevents libexpo-sqlite.so SIGSEGV from Home opening/querying DB during closeDb/swap)
         if (await hasPendingDatabaseUpdate()) {
           if (isMounted) setApplyingPendingDb(true);
           try {
@@ -303,6 +305,7 @@ function RootNavigator() {
             if (isMounted) setApplyingPendingDb(false);
           }
         }
+        if (isMounted) setDbReadyToMount(true);
 
         // Wait a bit for the app to settle
         await new Promise(resolve => setTimeout(resolve, 3000));
@@ -362,7 +365,7 @@ function RootNavigator() {
     };
   }, []);
 
-  if (applyingPendingDb) {
+  if (!dbReadyToMount) {
     return (
       <View
         style={{
@@ -374,12 +377,16 @@ function RootNavigator() {
         }}
       >
         <StatusBar style={isDark ? "light" : "dark"} />
-        <Text style={{ color: colors.textPrimary, fontSize: 18, fontWeight: "700", marginBottom: 8 }}>
-          Updating Sutta Library…
-        </Text>
-        <Text style={{ color: colors.textSecondary, fontSize: 14, textAlign: "center" }}>
-          Installing your pre-downloaded offline database. This only takes a moment.
-        </Text>
+        {applyingPendingDb && (
+          <>
+            <Text style={{ color: colors.textPrimary, fontSize: 18, fontWeight: "700", marginBottom: 8 }}>
+              Updating Sutta Library…
+            </Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 14, textAlign: "center" }}>
+              Installing your pre-downloaded offline database. This only takes a moment.
+            </Text>
+          </>
+        )}
       </View>
     );
   }

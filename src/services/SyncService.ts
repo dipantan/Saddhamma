@@ -448,15 +448,19 @@ export async function applyPendingDatabaseUpdate(): Promise<boolean> {
     const versionInfo: VersionInfo = JSON.parse(versionRaw);
 
     console.log("[SilentSync] Applying staged database update...");
+    console.log("[SilentSync] Pending zip:", pendingZip.uri, "size:", pendingZip.size ?? "unknown");
     await closeDb();
 
     const stagingDir = new Directory(STAGING_DIR_URI);
     if (await stagingDir.exists) {
-      try { await stagingDir.delete(); } catch {}
+      console.log("[SilentSync] Cleaning old staging dir...");
+      try { await stagingDir.delete(); } catch (e) { console.warn("[SilentSync] stagingDir delete warn:", e); }
     }
     await stagingDir.create({ intermediates: true });
 
+    console.log("[SilentSync] Unzipping staged archive...");
     await unzip(pendingZip.uri, stagingDir.uri);
+    console.log("[SilentSync] Unzip complete, locating sutta_db.sqlite...");
 
     const stagedDbFile = new ExpoFile(stagingDir, "sutta_db.sqlite");
     if (!(await stagedDbFile.exists)) {
@@ -480,6 +484,7 @@ export async function applyPendingDatabaseUpdate(): Promise<boolean> {
     if (await targetDbFile.exists) {
       try { await targetDbFile.delete(); } catch {}
     }
+    console.log("[SilentSync] Moving extracted DB into place...");
     await stagedDbFile.move(targetDbFile);
 
     // Clean up staging and pending artifacts

@@ -3,7 +3,8 @@ import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 
 const MINDFULNESS_BELL_PATH = `${Paths.document.uri}mindfulness_bell.json`;
-const BELL_CHANNEL_ID = "mindfulness-bell";
+const BELL_CHANNEL_ID = "mindfulness-bell-v2";
+const BELL_SOUND_FILE = "meditatiion.mp3";
 
 export interface MindfulnessBellSettings {
   enabled: boolean;
@@ -56,6 +57,7 @@ export async function syncMindfulnessBellSchedule(settings: MindfulnessBellSetti
       await Notifications.setNotificationChannelAsync(BELL_CHANNEL_ID, {
         name: "Mindfulness Bell",
         importance: Notifications.AndroidImportance.DEFAULT,
+        sound: BELL_SOUND_FILE,
       });
     }
 
@@ -65,7 +67,7 @@ export async function syncMindfulnessBellSchedule(settings: MindfulnessBellSetti
         content: {
           title: "Mindfulness Bell",
           body: "Pause for three conscious breaths. Notice posture, body, and heart.",
-          sound: true,
+          sound: BELL_SOUND_FILE,
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DAILY,
