@@ -417,11 +417,8 @@
             <p class="tagline">A distraction-free, offline-first reader and mindful practice companion for the Pāli Canon. Carry the Buddha's wisdom in your pocket.</p>
             
             <div class="cta-group">
-                <a id="download-apk-btn" href="https://github.com/dipantan/Saddhamma/releases/download/v1.0.0-b10/Saddhamma-v1.0.0-b10.apk" class="btn btn-primary">
-                    Download App
-                </a>
-                <a href="beta.html" class="btn btn-secondary">
-                    Join Beta Testing
+                <a href="beta.html" class="btn btn-primary">
+                    Join Beta Testing on Google Play
                 </a>
                 <a href="https://github.com/dipantan/Saddhamma" class="btn btn-secondary">
                     View Source Code
@@ -587,21 +584,5 @@
             </div>
         </footer>
     </div>
-
-    <script>
-        // Dynamically fetch the latest release info from GitHub API
-        fetch('https://api.github.com/repos/dipantan/Saddhamma/releases/latest')
-            .then(res => res.json())
-            .then(data => {
-                if (data && data.assets && data.assets.length > 0) {
-                    const apkAsset = data.assets.find(a => a.name.endsWith('.apk'));
-                    const btn = document.getElementById('download-apk-btn');
-                    if (btn && apkAsset) {
-                        btn.href = apkAsset.browser_download_url;
-                    }
-                }
-            })
-            .catch(err => console.log('Could not load dynamic release tag:', err));
-    </script>
 </body>
 </html>
