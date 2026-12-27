@@ -27,6 +27,11 @@ class TTSManagerService implements TTSManager {
     await this.initialize();
   }
 
+  async switchOfflineModelDir(modelDirUri: string): Promise<void> {
+    await this.sherpaAdapter.setModelDirUri(modelDirUri);
+    await this.initialize();
+  }
+
   async initialize(): Promise<void> {
     await this.systemAdapter.initialize();
     await this.sherpaAdapter.initialize();

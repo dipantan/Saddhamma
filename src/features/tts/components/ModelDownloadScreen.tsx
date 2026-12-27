@@ -1,39 +1,118 @@
-import React from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/theme";
 import { radius, spacing } from "@/theme/tokens";
-import { KOKORO_ENGLISH_VOICES } from "@/features/tts/constants/tts.config";
-import { useTTSModel } from "@/features/tts/hooks/useTTSModel";
+import {
+  PIPER_VOICE_PACKS,
+  type OfflineVoicePack,
+} from "@/features/tts/constants/tts.config";
+import { loadSettings, saveSettings } from "@/services/DataService";
+import {
+  TTSModelManager,
+  type ModelDownloadProgress,
+} from "@/features/tts/services/TTSModelManager";
+import { ttsManager } from "@/features/tts/services/TTSManager";
 
 function formatMB(bytes: number): string {
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
 }
 
 /**
- * Reusable card/screen for downloading, managing, and deleting the
- * offline Kokoro-82M neural English voice pack.
+ * Clean, jargon-free Settings card letting users download or remove
+ * individual offline English reading voices (Alan, Cori, Lessac).
  */
 export function ModelDownloadScreen() {
   const { colors } = useTheme();
-  const {
-    installed,
-    record,
-    isDownloading,
-    progress,
-    error,
-    download,
-    cancel,
-    deleteModel,
-  } = useTTSModel();
+  const [installedMap, setInstalledMap] = useState<Record<string, boolean>>({});
+  const [selectedVoiceId, setSelectedVoiceId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [progress, setProgress] = useState<ModelDownloadProgress | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleDelete = () => {
+  const managers = useMemo(() => {
+    const map: Record<string, TTSModelManager> = {};
+    for (const pack of PIPER_VOICE_PACKS) {
+      map[pack.id] = new TTSModelManager(
+        pack.modelDirUri,
+        pack.stagingDirUri,
+        pack.manifestUrl
+      );
+    }
+    return map;
+  }, []);
+
+  const refreshInstalled = useCallback(async () => {
+    const next: Record<string, boolean> = {};
+    for (const pack of PIPER_VOICE_PACKS) {
+      next[pack.id] = await managers[pack.id].isModelInstalled();
+    }
+    setInstalledMap(next);
+    const saved = await loadSettings();
+    const savedId = saved?.offlineVoiceId as string | undefined;
+    if (savedId && next[savedId]) {
+      setSelectedVoiceId(savedId);
+    } else {
+      const firstInstalled = PIPER_VOICE_PACKS.find((p) => next[p.id]);
+      setSelectedVoiceId(firstInstalled?.id ?? null);
+    }
+  }, [managers]);
+
+  useEffect(() => {
+    refreshInstalled();
+  }, [refreshInstalled]);
+
+  const handleSelectDefault = async (pack: OfflineVoicePack) => {
+    setSelectedVoiceId(pack.id);
+    const current = (await loadSettings()) || {};
+    await saveSettings({ ...current, offlineVoiceId: pack.id });
+    await ttsManager.switchOfflineModelDir(pack.modelDirUri);
+  };
+
+  const handleDownload = async (pack: OfflineVoicePack) => {
+    if (downloadingId) return;
+    setError(null);
+    setDownloadingId(pack.id);
+    setProgress({
+      percent: 0,
+      currentFile: "Preparing…",
+      bytesDownloaded: 0,
+      totalBytes: 0,
+    });
+    try {
+      await managers[pack.id].installModel((p) => setProgress(p));
+      await refreshInstalled();
+      await handleSelectDefault(pack);
+    } catch (err: any) {
+      setError(err?.message || `Could not download ${pack.label}.`);
+    } finally {
+      setDownloadingId(null);
+      setProgress(null);
+    }
+  };
+
+  const handleCancel = () => {
+    if (downloadingId) {
+      managers[downloadingId].cancelDownload();
+    }
+  };
+
+  const handleDelete = (pack: OfflineVoicePack) => {
     Alert.alert(
-      "Remove Offline Voice",
-      "Delete the downloaded reading voice to free up storage? You can still listen using your device's built-in voice.",
+      `Remove ${pack.label}`,
+      `Delete the ${pack.label} voice to free up storage?`,
       [
         { text: "Cancel", style: "cancel" },
-        { text: "Delete", style: "destructive", onPress: () => deleteModel() },
+        {
+          text: "Remove",
+          style: "destructive",
+          onPress: async () => {
+            await ttsManager.release();
+            await managers[pack.id].deleteModel();
+            await refreshInstalled();
+            await ttsManager.initialize();
+          },
+        },
       ]
     );
   };
@@ -44,94 +123,107 @@ export function ModelDownloadScreen() {
         <Ionicons name="mic-outline" size={22} color={colors.primary} style={{ marginRight: spacing.sm }} />
         <View style={{ flex: 1 }}>
           <Text style={[styles.title, { color: colors.textPrimary }]}>
-            Offline Reading Voice
+            Offline Reading Voices
           </Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-            Natural English voices for listening to suttas and chanting without internet.
+            Download any voice below to listen to suttas and chanting without internet.
           </Text>
         </View>
       </View>
 
-      <View style={styles.voiceList}>
-        {KOKORO_ENGLISH_VOICES.map((voice) => (
-          <View
-            key={voice.id}
-            style={[styles.voiceChip, { backgroundColor: colors.surfaceVariant }]}
-          >
-            <Text style={[styles.voiceChipText, { color: colors.textPrimary }]}>
-              {voice.label}
-            </Text>
-          </View>
-        ))}
-      </View>
+      <View style={styles.packList}>
+        {PIPER_VOICE_PACKS.map((pack, idx) => {
+          const isInstalled = Boolean(installedMap[pack.id]);
+          const isSelected = isInstalled && selectedVoiceId === pack.id;
+          const isThisDownloading = downloadingId === pack.id;
+          const isBusy = Boolean(downloadingId && !isThisDownloading);
 
-      {isDownloading && progress && (
-        <View style={styles.progressSection}>
-          <View style={[styles.progressTrack, { backgroundColor: colors.divider }]}>
-            <View
+          return (
+            <Pressable
+              key={pack.id}
+              disabled={!isInstalled || isThisDownloading}
+              onPress={() => isInstalled && handleSelectDefault(pack)}
               style={[
-                styles.progressFill,
-                {
-                  backgroundColor: colors.primary,
-                  width: `${Math.round(progress.percent * 100)}%`,
-                },
+                styles.packRow,
+                idx > 0 && { borderTopWidth: 1, borderTopColor: colors.divider },
               ]}
-            />
-          </View>
-          <Text style={[styles.progressText, { color: colors.textSecondary }]}>
-            {Math.round(progress.percent * 100)}% • {progress.currentFile}
-            {progress.totalBytes > 0
-              ? ` (${formatMB(progress.bytesDownloaded)} / ${formatMB(progress.totalBytes)})`
-              : ""}
-          </Text>
-        </View>
-      )}
+            >
+              <Text style={styles.flag}>{pack.flag}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.packTitle, { color: colors.textPrimary }]}>
+                  {pack.label}
+                </Text>
+                <Text style={[styles.packDesc, { color: isSelected ? colors.primary : colors.textSecondary }]}>
+                  {isThisDownloading && progress
+                    ? `${Math.round(progress.percent * 100)}%` +
+                      (progress.totalBytes > 0
+                        ? ` • ${formatMB(progress.bytesDownloaded)} / ${formatMB(progress.totalBytes)}`
+                        : "")
+                    : isSelected
+                      ? `${pack.description} • Default voice`
+                      : isInstalled
+                        ? `${pack.description} • Tap to set default`
+                        : `${pack.description} • ${pack.sizeLabel}`}
+                </Text>
+                {isThisDownloading && progress && (
+                  <View style={[styles.progressTrack, { backgroundColor: colors.divider }]}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        {
+                          backgroundColor: colors.primary,
+                          width: `${Math.round(progress.percent * 100)}%`,
+                        },
+                      ]}
+                    />
+                  </View>
+                )}
+              </View>
+
+              {isThisDownloading ? (
+                <Pressable
+                  onPress={handleCancel}
+                  style={[styles.actionBtn, { backgroundColor: colors.surfaceVariant }]}
+                >
+                  <Text style={[styles.actionText, { color: colors.textPrimary }]}>Cancel</Text>
+                </Pressable>
+              ) : isInstalled ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  {isSelected && (
+                    <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
+                  )}
+                  <Pressable
+                    onPress={() => handleDelete(pack)}
+                    hitSlop={8}
+                    style={[styles.iconBtn, { backgroundColor: colors.surfaceVariant }]}
+                  >
+                    <Ionicons name="trash-outline" size={16} color={colors.error} />
+                  </Pressable>
+                </View>
+              ) : (
+                <Pressable
+                  disabled={isBusy}
+                  onPress={() => handleDownload(pack)}
+                  style={[
+                    styles.actionBtn,
+                    {
+                      backgroundColor: colors.primary,
+                      opacity: isBusy ? 0.45 : 1,
+                    },
+                  ]}
+                >
+                  <Ionicons name="download-outline" size={14} color={colors.textInverse} style={{ marginRight: 4 }} />
+                  <Text style={[styles.actionText, { color: colors.textInverse }]}>Get</Text>
+                </Pressable>
+              )}
+            </Pressable>
+          );
+        })}
+      </View>
 
       {error && (
         <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
       )}
-
-      {installed && record && !isDownloading && (
-        <Text style={[styles.statusText, { color: colors.primary }]}>
-          Installed • v{record.version} ({formatMB(record.totalBytes)})
-        </Text>
-      )}
-
-      <View style={styles.actionsRow}>
-        {isDownloading ? (
-          <Pressable
-            onPress={cancel}
-            style={({ pressed }) => [
-              styles.btn,
-              { backgroundColor: colors.surfaceVariant, opacity: pressed ? 0.7 : 1 },
-            ]}
-          >
-            <Text style={[styles.btnText, { color: colors.textPrimary }]}>Cancel</Text>
-          </Pressable>
-        ) : installed ? (
-          <Pressable
-            onPress={handleDelete}
-            style={({ pressed }) => [
-              styles.btn,
-              { backgroundColor: colors.surfaceVariant, opacity: pressed ? 0.7 : 1 },
-            ]}
-          >
-            <Ionicons name="trash-outline" size={16} color={colors.error} style={{ marginRight: 6 }} />
-            <Text style={[styles.btnText, { color: colors.error }]}>Delete Voice</Text>
-          </Pressable>
-        ) : (
-          <Pressable
-            onPress={download}
-            style={({ pressed }) => [
-              styles.btn,
-              { backgroundColor: colors.primary, opacity: pressed ? 0.8 : 1 },
-            ]}
-          >
-            <Ionicons name="download-outline" size={16} color={colors.textInverse} style={{ marginRight: 6 }} />
-            <Text style={[styles.btnText, { color: colors.textInverse }]}>Download Voice Pack</Text>
-          </Pressable>
-        )}
-      </View>
     </View>
   );
 }
@@ -156,56 +248,52 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginTop: 2,
   },
-  voiceList: {
+  packList: {
+    marginTop: 2,
+  },
+  packRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.xs,
+    alignItems: "center",
+    paddingVertical: spacing.md,
+    gap: spacing.sm,
   },
-  voiceChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: radius.full,
+  flag: {
+    fontSize: 20,
   },
-  voiceChipText: {
-    fontSize: 12,
+  packTitle: {
+    fontSize: 14,
     fontWeight: "600",
   },
-  progressSection: {
-    gap: 6,
+  packDesc: {
+    fontSize: 12,
+    marginTop: 2,
   },
   progressTrack: {
-    height: 6,
-    borderRadius: 3,
+    height: 4,
+    borderRadius: 2,
     overflow: "hidden",
+    marginTop: 6,
   },
   progressFill: {
     height: "100%",
-    borderRadius: 3,
+    borderRadius: 2,
   },
-  progressText: {
+  actionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: spacing.md,
+    paddingVertical: 7,
+    borderRadius: radius.full,
+  },
+  actionText: {
     fontSize: 12,
+    fontWeight: "600",
+  },
+  iconBtn: {
+    padding: 8,
+    borderRadius: radius.full,
   },
   errorText: {
     fontSize: 12,
-  },
-  statusText: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  actionsRow: {
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  btn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: spacing.md,
-    borderRadius: radius.md,
-  },
-  btnText: {
-    fontSize: 14,
-    fontWeight: "600",
   },
 });

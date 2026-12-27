@@ -1,8 +1,9 @@
 import { Directory, File as ExpoFile } from "expo-file-system";
 import { unzip } from "react-native-zip-archive";
 import {
-  KOKORO_MODEL_ID,
-  KOKORO_MODEL_VERSION,
+  ACTIVE_MODEL_ID,
+  ACTIVE_MODEL_VERSION,
+  ACTIVE_OFFLINE_MODEL_TYPE,
   TTS_CDN_BASE_URL,
   TTS_MODEL_DIR_URI,
   TTS_STAGING_DIR_URI,
@@ -10,7 +11,7 @@ import {
 import { downloadFileWithRetry } from "@/features/tts/services/TTSDownloader";
 import type { TTSModelManifest } from "@/features/tts/types/tts.types";
 
-const MANIFEST_URL = `${TTS_CDN_BASE_URL}/${KOKORO_MODEL_ID}/manifest.json`;
+const MANIFEST_URL = `${TTS_CDN_BASE_URL}/${ACTIVE_MODEL_ID}/manifest.json`;
 const INSTALL_RECORD_NAME = "installation.json";
 
 export interface InstalledModelRecord {
@@ -34,14 +35,17 @@ export interface ModelDownloadProgress {
 export class TTSModelManager {
   private modelDirUri: string;
   private stagingDirUri: string;
+  private manifestUrl: string;
   private cancelled = false;
 
   constructor(
     modelDirUri: string = TTS_MODEL_DIR_URI,
-    stagingDirUri: string = TTS_STAGING_DIR_URI
+    stagingDirUri: string = TTS_STAGING_DIR_URI,
+    manifestUrl: string = MANIFEST_URL
   ) {
     this.modelDirUri = modelDirUri;
     this.stagingDirUri = stagingDirUri;
+    this.manifestUrl = manifestUrl;
   }
 
   cancelDownload(): void {
@@ -52,16 +56,19 @@ export class TTSModelManager {
     try {
       const record = new ExpoFile(`${this.modelDirUri}${INSTALL_RECORD_NAME}`);
       const model = new ExpoFile(`${this.modelDirUri}model.onnx`);
-      const voices = new ExpoFile(`${this.modelDirUri}voices.bin`);
       const tokens = new ExpoFile(`${this.modelDirUri}tokens.txt`);
       const espeak = new Directory(`${this.modelDirUri}espeak-ng-data/`);
-      return (
+      const hasCore =
         (await record.exists) &&
         (await model.exists) &&
-        (await voices.exists) &&
         (await tokens.exists) &&
-        (await espeak.exists)
-      );
+        (await espeak.exists);
+      if (!hasCore) return false;
+      if (ACTIVE_OFFLINE_MODEL_TYPE === "kokoro") {
+        const voices = new ExpoFile(`${this.modelDirUri}voices.bin`);
+        return await voices.exists;
+      }
+      return true;
     } catch {
       return false;
     }
@@ -78,7 +85,7 @@ export class TTSModelManager {
   }
 
   async fetchManifest(): Promise<TTSModelManifest> {
-    const response = await fetch(MANIFEST_URL);
+    const response = await fetch(this.manifestUrl);
     if (!response.ok) {
       throw new Error(`Failed to fetch TTS manifest (${response.status})`);
     }
@@ -161,8 +168,8 @@ export class TTSModelManager {
       }
 
       const record: InstalledModelRecord = {
-        modelId: manifest.modelId || KOKORO_MODEL_ID,
-        version: manifest.version || KOKORO_MODEL_VERSION,
+        modelId: manifest.modelId || ACTIVE_MODEL_ID,
+        version: manifest.version || ACTIVE_MODEL_VERSION,
         installedAt: new Date().toISOString(),
         totalBytes: completedBytes,
       };

@@ -13,6 +13,7 @@ export {
   buildSuttaCacheKey,
   getSuttaCacheDirUri,
   getCachedSegmentUri,
+  isCachedSegmentReady,
   isSuttaAudioCached,
   markSuttaAudioCached,
   ensureSuttaCacheDir,
@@ -29,9 +30,12 @@ export {
   TTS_TEMP_AUDIO_DIR_URI,
   SHERPA_DEFAULT_NUM_THREADS,
   TTS_SPEED_PRESETS,
+  PIPER_VOICE_PACKS,
+  PIPER_ENGLISH_VOICES,
   KOKORO_ENGLISH_VOICES,
   DEFAULT_KOKORO_VOICE,
 } from "./constants/tts.config";
+export type { OfflineVoicePack } from "./constants/tts.config";
 export type {
   TTSEngineType,
   TTSVoiceOption,

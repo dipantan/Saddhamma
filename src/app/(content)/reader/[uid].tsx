@@ -25,10 +25,12 @@ import * as Speech from "expo-speech";
 import {
   DEFAULT_KOKORO_VOICE,
   KOKORO_ENGLISH_VOICES,
+  PIPER_VOICE_PACKS,
+  TTSModelManager,
   buildSuttaCacheKey,
   ensureSuttaCacheDir,
   getCachedSegmentUri,
-  isSuttaAudioCached,
+  isCachedSegmentReady,
   markSuttaAudioCached,
   ttsManager,
   type TTSVoiceOption,
@@ -179,10 +181,15 @@ export default function ReaderScreen() {
   const [voices, setVoices] = useState<Speech.Voice[]>([]);
   const [selectedVoice, setSelectedVoice] = useState<Speech.Voice | null>(null);
   const [isKokoroInstalled, setIsKokoroInstalled] = useState(false);
+  const [installedOfflineVoiceIds, setInstalledOfflineVoiceIds] = useState<string[]>([]);
   const [selectedKokoroVoice, setSelectedKokoroVoice] = useState<TTSVoiceOption>(DEFAULT_KOKORO_VOICE);
   const [isCachingAudio, setIsCachingAudio] = useState(false);
   const [cacheProgress, setCacheProgress] = useState<{ done: number; total: number }>({ done: 0, total: 0 });
   const cacheCancelRef = useRef(false);
+  const producerActiveRef = useRef(false);
+  const producerPriorityIndexRef = useRef(0);
+  const isPausedRef = useRef(false);
+  const segmentWaitersRef = useRef<Map<number, Array<() => void>>>(new Map());
   const [isVoicesModalVisible, setIsVoicesModalVisible] = useState(false);
   const [isTtsSettingsVisible, setIsTtsSettingsVisible] = useState(false);
   const [isMemorizeMode, setIsMemorizeMode] = useState(false);
@@ -387,13 +394,38 @@ export default function ReaderScreen() {
 
   useEffect(() => {
     let mounted = true;
-    ttsManager
-      .initialize()
-      .then(() => ttsManager.isModelInstalled())
-      .then((installed) => {
-        if (mounted) setIsKokoroInstalled(installed);
-      })
-      .catch(() => {});
+    const detectOfflineVoices = async () => {
+      try {
+        const installedIds: string[] = [];
+        for (const pack of PIPER_VOICE_PACKS) {
+          const mgr = new TTSModelManager(pack.modelDirUri, pack.stagingDirUri, pack.manifestUrl);
+          if (await mgr.isModelInstalled()) {
+            installedIds.push(pack.id);
+          }
+        }
+        if (!mounted) return;
+        setInstalledOfflineVoiceIds(installedIds);
+        if (installedIds.length > 0) {
+          const saved = await loadSettings();
+          const savedId = saved?.offlineVoiceId as string | undefined;
+          const activePack =
+            (savedId && installedIds.includes(savedId)
+              ? PIPER_VOICE_PACKS.find((p) => p.id === savedId)
+              : undefined) ??
+            PIPER_VOICE_PACKS.find((p) => p.id === installedIds[0]) ??
+            PIPER_VOICE_PACKS[0];
+          const voiceOption =
+            KOKORO_ENGLISH_VOICES.find((v) => v.id === activePack.id) ?? DEFAULT_KOKORO_VOICE;
+          setSelectedKokoroVoice(voiceOption);
+          await ttsManager.switchOfflineModelDir(activePack.modelDirUri);
+          if (mounted) setIsKokoroInstalled(true);
+        } else {
+          await ttsManager.initialize();
+          if (mounted) setIsKokoroInstalled(await ttsManager.isModelInstalled());
+        }
+      } catch {}
+    };
+    detectOfflineVoices();
     const sessionRef = ttsSessionRef;
     return () => {
       mounted = false;
@@ -403,16 +435,104 @@ export default function ReaderScreen() {
     };
   }, []);
 
+  const notifySegmentReady = useCallback((index: number) => {
+    const waiters = segmentWaitersRef.current.get(index);
+    if (waiters) {
+      segmentWaitersRef.current.delete(index);
+      waiters.forEach((resolve) => resolve());
+    }
+  }, []);
+
+  const waitForSegment = useCallback((index: number): Promise<void> => {
+    return new Promise((resolve) => {
+      const existing = segmentWaitersRef.current.get(index) || [];
+      existing.push(resolve);
+      segmentWaitersRef.current.set(index, existing);
+    });
+  }, []);
+
+  const startStreamingProducer = useCallback(
+    async (cacheKey: string, startIndex: number) => {
+      if (producerActiveRef.current) {
+        producerPriorityIndexRef.current = startIndex;
+        return;
+      }
+      producerActiveRef.current = true;
+      producerPriorityIndexRef.current = startIndex;
+      const total = speakableItems.length;
+
+      try {
+        await ensureSuttaCacheDir(cacheKey);
+        const completed = new Set<number>();
+
+        while (!cacheCancelRef.current && completed.size < total) {
+          // Always pick the next uncached segment at or after the user's current position
+          let nextIdx = -1;
+          const priority = Math.max(0, Math.min(total - 1, producerPriorityIndexRef.current));
+          for (let i = priority; i < total; i++) {
+            if (!completed.has(i)) {
+              nextIdx = i;
+              break;
+            }
+          }
+          if (nextIdx === -1) {
+            for (let i = 0; i < priority; i++) {
+              if (!completed.has(i)) {
+                nextIdx = i;
+                break;
+              }
+            }
+          }
+          if (nextIdx === -1) break;
+
+          const alreadyReady = await isCachedSegmentReady(cacheKey, nextIdx);
+          if (alreadyReady) {
+            completed.add(nextIdx);
+            setCacheProgress({ done: completed.size, total });
+            notifySegmentReady(nextIdx);
+            continue;
+          }
+
+          const segUri = getCachedSegmentUri(cacheKey, nextIdx);
+          await ttsManager.synthesizeToPath(speakableItems[nextIdx].text, segUri, {
+            speed: rate,
+            speakerId: selectedKokoroVoice.speakerId,
+          });
+          if (cacheCancelRef.current) break;
+          completed.add(nextIdx);
+          setCacheProgress({ done: completed.size, total });
+          notifySegmentReady(nextIdx);
+        }
+
+        if (!cacheCancelRef.current && completed.size === total) {
+          await markSuttaAudioCached(cacheKey, total);
+        }
+      } catch (err) {
+        console.warn("Streaming TTS producer error:", err);
+      } finally {
+        producerActiveRef.current = false;
+        // Release any lingering waiters so playback never hangs forever
+        for (const [, waiters] of segmentWaitersRef.current) {
+          waiters.forEach((resolve) => resolve());
+        }
+        segmentWaitersRef.current.clear();
+      }
+    },
+    [speakableItems, rate, selectedKokoroVoice, notifySegmentReady]
+  );
+
   // Helper ref to avoid recursion ESLint warnings inside speakCurrentItem
   const speakCurrentItemRef = useRef<(index: number) => void>(() => {});
 
   const speakCurrentItem = useCallback(async (indexToSpeak: number) => {
     if (indexToSpeak < 0 || indexToSpeak >= speakableItems.length) {
       setIsPlaying(false);
+      setIsCachingAudio(false);
       return;
     }
 
     const sessionId = ++ttsSessionRef.current;
+    isPausedRef.current = false;
     const item = speakableItems[indexToSpeak];
     setCurrentTtsIndex(indexToSpeak);
 
@@ -431,9 +551,20 @@ export default function ReaderScreen() {
 
     if (isKokoroInstalled) {
       const cacheKey = buildSuttaCacheKey(uid || "sutta", selectedKokoroVoice.id, rate);
-      const cachedUri = getCachedSegmentUri(cacheKey, indexToSpeak);
-      const isCached = await isSuttaAudioCached(cacheKey, speakableItems.length);
-      if (isCached && sessionId === ttsSessionRef.current) {
+      producerPriorityIndexRef.current = indexToSpeak;
+      startStreamingProducer(cacheKey, indexToSpeak);
+
+      let ready = await isCachedSegmentReady(cacheKey, indexToSpeak);
+      if (!ready && sessionId === ttsSessionRef.current) {
+        setIsCachingAudio(true);
+        await waitForSegment(indexToSpeak);
+        if (sessionId !== ttsSessionRef.current) return;
+        setIsCachingAudio(false);
+        ready = await isCachedSegmentReady(cacheKey, indexToSpeak);
+      }
+
+      if (ready && sessionId === ttsSessionRef.current) {
+        const cachedUri = getCachedSegmentUri(cacheKey, indexToSpeak);
         await ttsManager.playCachedFile(cachedUri, {
           onDone: () => {
             if (sessionId === ttsSessionRef.current) {
@@ -441,7 +572,7 @@ export default function ReaderScreen() {
             }
           },
           onError: (err) => {
-            console.error("Cached TTS play error:", err);
+            console.error("Streaming TTS play error:", err);
             if (sessionId === ttsSessionRef.current) {
               setIsPlaying(false);
             }
@@ -470,7 +601,7 @@ export default function ReaderScreen() {
         }
       },
     });
-  }, [speakableItems, pitch, rate, selectedVoice, isKokoroInstalled, selectedKokoroVoice, uid]);
+  }, [speakableItems, pitch, rate, selectedVoice, isKokoroInstalled, selectedKokoroVoice, uid, startStreamingProducer, waitForSegment]);
 
   // Keep ref updated
   useEffect(() => {
@@ -479,14 +610,26 @@ export default function ReaderScreen() {
 
   const handlePlayPause = useCallback(async () => {
     if (isPlaying) {
-      ttsSessionRef.current++;
-      await ttsManager.stop();
+      isPausedRef.current = true;
+      if (isKokoroInstalled && !isCachingAudio) {
+        // True pause so buffering keeps running silently in background
+        await ttsManager.pause();
+      } else {
+        ttsSessionRef.current++;
+        await ttsManager.stop();
+        setIsCachingAudio(false);
+      }
       setIsPlaying(false);
     } else {
       setIsPlaying(true);
-      speakCurrentItem(currentTtsIndex);
+      if (isKokoroInstalled && isPausedRef.current) {
+        isPausedRef.current = false;
+        await ttsManager.resume();
+      } else {
+        speakCurrentItem(currentTtsIndex);
+      }
     }
-  }, [isPlaying, currentTtsIndex, speakCurrentItem]);
+  }, [isPlaying, isKokoroInstalled, isCachingAudio, currentTtsIndex, speakCurrentItem]);
 
   const handleNextSegment = useCallback(() => {
     if (currentTtsIndex < speakableItems.length - 1) {
@@ -532,6 +675,7 @@ export default function ReaderScreen() {
 
   const handleCloseTts = useCallback(async () => {
     cacheCancelRef.current = true;
+    isPausedRef.current = false;
     ttsSessionRef.current++;
     await ttsManager.stop();
     setIsCachingAudio(false);
@@ -539,44 +683,13 @@ export default function ReaderScreen() {
     setIsTtsActive(false);
   }, []);
 
-  const handleActivateTts = useCallback(async () => {
-    setIsTtsActive(true);
+  const handleActivateTts = useCallback(() => {
     cacheCancelRef.current = false;
-
-    if (isKokoroInstalled && speakableItems.length > 0) {
-      const cacheKey = buildSuttaCacheKey(uid || "sutta", selectedKokoroVoice.id, rate);
-      const alreadyCached = await isSuttaAudioCached(cacheKey, speakableItems.length);
-
-      if (!alreadyCached) {
-        setIsCachingAudio(true);
-        setIsPlaying(false);
-        setCacheProgress({ done: 0, total: speakableItems.length });
-        try {
-          await ensureSuttaCacheDir(cacheKey);
-          for (let i = 0; i < speakableItems.length; i++) {
-            if (cacheCancelRef.current) return;
-            const segUri = getCachedSegmentUri(cacheKey, i);
-            await ttsManager.synthesizeToPath(speakableItems[i].text, segUri, {
-              speed: rate,
-              speakerId: selectedKokoroVoice.speakerId,
-            });
-            if (cacheCancelRef.current) return;
-            setCacheProgress({ done: i + 1, total: speakableItems.length });
-          }
-          await markSuttaAudioCached(cacheKey, speakableItems.length);
-        } catch (err) {
-          console.error("Failed to pre-cache sutta audio:", err);
-          if (cacheCancelRef.current) return;
-        } finally {
-          setIsCachingAudio(false);
-        }
-      }
-    }
-
-    if (cacheCancelRef.current) return;
+    isPausedRef.current = false;
+    setIsTtsActive(true);
     setIsPlaying(true);
     speakCurrentItem(0);
-  }, [speakCurrentItem, isKokoroInstalled, speakableItems, uid, selectedKokoroVoice, rate]);
+  }, [speakCurrentItem]);
 
   // Re-run segment speaker if voice settings change on the fly while playing
   const prevVoiceConfigRef = useRef({
@@ -1738,92 +1851,25 @@ export default function ReaderScreen() {
           ]}
         >
           <View style={styles.ttsHeaderRow}>
-            <View style={{ flexDirection: "row", alignItems: "center" }}>
-              <Ionicons name="headset-outline" size={16} color={colors.primary} style={{ marginRight: 6 }} />
-              {isCachingAudio && (
-                <Text style={{ fontSize: 12, fontWeight: "600", color: colors.primary }}>
-                  Preparing offline audio… {cacheProgress.done} / {cacheProgress.total}
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Ionicons name="headset-outline" size={16} color={colors.primary} />
+              <Text style={[styles.ttsProgressText, { color: colors.textSecondary }]}>
+                {isCachingAudio
+                  ? `Buffering… (${currentTtsIndex + 1}/${speakableItems.length})`
+                  : `Segment ${currentTtsIndex + 1} of ${speakableItems.length}`}
+              </Text>
+              {isKokoroInstalled && cacheProgress.total > 0 && cacheProgress.done < cacheProgress.total && !isCachingAudio && (
+                <Text style={{ fontSize: 11, color: colors.textTertiary }}>
+                  • {cacheProgress.done}/{cacheProgress.total} buffered
                 </Text>
               )}
-              <Text style={[styles.ttsProgressText, { color: colors.textSecondary }]}>
-                Segment {currentTtsIndex + 1} of {speakableItems.length}
-              </Text>
             </View>
             <View style={{ flexDirection: "row", gap: 16 }}>
-              <Pressable
-                onPress={() => setIsTtsSettingsVisible(!isTtsSettingsVisible)}
-                hitSlop={10}
-              >
-                <Ionicons
-                  name={isTtsSettingsVisible ? "options" : "options-outline"}
-                  size={20}
-                  color={isTtsSettingsVisible ? colors.primary : colors.textSecondary}
-                />
-              </Pressable>
               <Pressable onPress={handleCloseTts} hitSlop={10}>
                 <Ionicons name="close" size={20} color={colors.textSecondary} />
               </Pressable>
             </View>
           </View>
-
-          {/* Settings Sub-Panel for Pitch, Speed & Voice */}
-          {isTtsSettingsVisible && (
-            <View style={[styles.ttsSettingsPanel, { borderTopColor: colors.divider }]}>
-              {/* Pitch Controls */}
-              <View style={styles.ttsSettingRow}>
-                <Text style={[styles.ttsSettingLabel, { color: colors.textSecondary }]}>Pitch</Text>
-                <View style={styles.ttsValueAdjuster}>
-                  <Pressable
-                    style={[styles.ttsStepBtn, { backgroundColor: colors.surfaceVariant }]}
-                    onPress={() => setPitch(prev => Math.max(0.5, parseFloat((prev - 0.1).toFixed(1))))}
-                  >
-                    <Text style={[styles.ttsStepBtnText, { color: colors.textPrimary }]}>-</Text>
-                  </Pressable>
-                  <Text style={[styles.ttsValueText, { color: colors.textPrimary }]}>{pitch.toFixed(1)}x</Text>
-                  <Pressable
-                    style={[styles.ttsStepBtn, { backgroundColor: colors.surfaceVariant }]}
-                    onPress={() => setPitch(prev => Math.min(2.0, parseFloat((prev + 0.1).toFixed(1))))}
-                  >
-                    <Text style={[styles.ttsStepBtnText, { color: colors.textPrimary }]}>+</Text>
-                  </Pressable>
-                </View>
-              </View>
-
-              {/* Speed/Rate Controls */}
-              <View style={styles.ttsSettingRow}>
-                <Text style={[styles.ttsSettingLabel, { color: colors.textSecondary }]}>Speed</Text>
-                <View style={styles.ttsValueAdjuster}>
-                  <Pressable
-                    style={[styles.ttsStepBtn, { backgroundColor: colors.surfaceVariant }]}
-                    onPress={() => setRate(prev => Math.max(0.5, parseFloat((prev - 0.1).toFixed(1))))}
-                  >
-                    <Text style={[styles.ttsStepBtnText, { color: colors.textPrimary }]}>-</Text>
-                  </Pressable>
-                  <Text style={[styles.ttsValueText, { color: colors.textPrimary }]}>{rate.toFixed(1)}x</Text>
-                  <Pressable
-                    style={[styles.ttsStepBtn, { backgroundColor: colors.surfaceVariant }]}
-                    onPress={() => setRate(prev => Math.min(2.0, parseFloat((prev + 0.1).toFixed(1))))}
-                  >
-                    <Text style={[styles.ttsStepBtnText, { color: colors.textPrimary }]}>+</Text>
-                  </Pressable>
-                </View>
-              </View>
-
-              {/* Voice Selector Row */}
-              <View style={styles.ttsSettingRow}>
-                <Text style={[styles.ttsSettingLabel, { color: colors.textSecondary }]}>Voice</Text>
-                <Pressable
-                  style={[styles.ttsVoiceBtn, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}
-                  onPress={() => setIsVoicesModalVisible(true)}
-                >
-                  <Text style={[styles.ttsVoiceBtnText, { color: colors.textPrimary }]} numberOfLines={1}>
-                    {selectedVoice ? selectedVoice.name : "System Default"}
-                  </Text>
-                  <Ionicons name="chevron-forward" size={14} color={colors.textSecondary} />
-                </Pressable>
-              </View>
-            </View>
-          )}
 
           {/* Primary Controls Row */}
           <View style={[styles.ttsControlsRow, isTtsSettingsVisible && { borderTopWidth: 1, borderTopColor: colors.divider, paddingTop: spacing.sm }]}>
@@ -1888,8 +1934,11 @@ export default function ReaderScreen() {
 
               {isKokoroInstalled ? (
                 <View style={{ paddingBottom: spacing.xl }}>
-                  {KOKORO_ENGLISH_VOICES.map((voice) => {
+                  {KOKORO_ENGLISH_VOICES.filter((v) =>
+                    installedOfflineVoiceIds.length === 0 || installedOfflineVoiceIds.includes(v.id)
+                  ).map((voice) => {
                     const isSelected = selectedKokoroVoice.id === voice.id;
+                    const pack = PIPER_VOICE_PACKS.find((p) => p.id === voice.id);
                     return (
                       <Pressable
                         key={voice.id}
@@ -1903,18 +1952,45 @@ export default function ReaderScreen() {
                             marginVertical: 2,
                           }
                         ]}
-                        onPress={() => {
-                          setSelectedKokoroVoice(voice);
+                        onPress={async () => {
+                          if (voice.id === selectedKokoroVoice.id) {
+                            setIsVoicesModalVisible(false);
+                            return;
+                          }
+                          const resumeIndex = currentTtsIndex;
+                          const wasPlaying = isPlaying;
+
                           setIsVoicesModalVisible(false);
+                          // Cleanly cancel any active stream & playback for the previous voice
+                          cacheCancelRef.current = true;
+                          isPausedRef.current = false;
+                          ttsSessionRef.current++;
+                          setIsCachingAudio(false);
+                          await ttsManager.stop();
+
+                          setSelectedKokoroVoice(voice);
+                          setCacheProgress({ done: 0, total: 0 });
+                          if (pack) {
+                            await ttsManager.switchOfflineModelDir(pack.modelDirUri);
+                          }
+
+                          if (wasPlaying) {
+                            cacheCancelRef.current = false;
+                            setIsPlaying(true);
+                            // Wait one tick so state (selectedKokoroVoice) updates before restarting
+                            setTimeout(() => {
+                              speakCurrentItemRef.current(resumeIndex);
+                            }, 50);
+                          }
                         }}
                       >
-                        <Text style={{ fontSize: 20, marginRight: spacing.sm }}>🇬🇧</Text>
+                        <Text style={{ fontSize: 20, marginRight: spacing.sm }}>{pack?.flag ?? "🇬🇧"}</Text>
                         <View style={{ flex: 1 }}>
                           <Text style={[styles.menuOptionText, { color: colors.textPrimary, fontWeight: isSelected ? "700" : "400" }]}>
-                            {voice.label}
+                            {pack?.label ?? voice.label}
                           </Text>
                           <Text style={{ fontSize: 11, color: colors.textTertiary }}>
-                            Offline Neural • Kokoro-82M (int8)
+                            {pack?.description ?? "Offline reading voice"}
                           </Text>
                         </View>
                         {isSelected && (

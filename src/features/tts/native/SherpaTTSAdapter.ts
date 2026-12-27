@@ -6,6 +6,7 @@ import {
   type TtsEngine,
 } from "react-native-sherpa-onnx/tts";
 import {
+  ACTIVE_OFFLINE_MODEL_TYPE,
   DEFAULT_KOKORO_VOICE,
   SHERPA_DEFAULT_NUM_THREADS,
   TTS_MODEL_DIR_URI,
@@ -158,6 +159,12 @@ export class SherpaTTSAdapter implements TTSManager {
     this.modelDirUri = modelDirUri;
   }
 
+  async setModelDirUri(modelDirUri: string): Promise<void> {
+    if (this.modelDirUri === modelDirUri) return;
+    await this.release();
+    this.modelDirUri = modelDirUri;
+  }
+
   async initialize(): Promise<void> {
     const tempDir = new Directory(TTS_TEMP_AUDIO_DIR_URI);
     if (!(await tempDir.exists)) {
@@ -168,15 +175,18 @@ export class SherpaTTSAdapter implements TTSManager {
   async isModelInstalled(): Promise<boolean> {
     try {
       const modelFile = new ExpoFile(`${this.modelDirUri}model.onnx`);
-      const voicesFile = new ExpoFile(`${this.modelDirUri}voices.bin`);
       const tokensFile = new ExpoFile(`${this.modelDirUri}tokens.txt`);
       const espeakDir = new Directory(`${this.modelDirUri}espeak-ng-data/`);
-      return (
+      const hasCore =
         (await modelFile.exists) &&
-        (await voicesFile.exists) &&
         (await tokensFile.exists) &&
-        (await espeakDir.exists)
-      );
+        (await espeakDir.exists);
+      if (!hasCore) return false;
+      if (ACTIVE_OFFLINE_MODEL_TYPE === "kokoro") {
+        const voicesFile = new ExpoFile(`${this.modelDirUri}voices.bin`);
+        return await voicesFile.exists;
+      }
+      return true;
     } catch {
       return false;
     }
@@ -192,7 +202,7 @@ export class SherpaTTSAdapter implements TTSManager {
     const installed = await this.isModelInstalled();
     if (!installed) {
       throw new Error(
-        `Kokoro model files not found in ${this.modelDirUri}`
+        `Offline TTS model files not found in ${this.modelDirUri}`
       );
     }
 
@@ -201,7 +211,7 @@ export class SherpaTTSAdapter implements TTSManager {
         type: "file",
         path: stripFileScheme(this.modelDirUri).replace(/\/$/, ""),
       },
-      modelType: "kokoro",
+      modelType: ACTIVE_OFFLINE_MODEL_TYPE,
       provider: "cpu",
       numThreads: SHERPA_DEFAULT_NUM_THREADS,
       debug: __DEV__,

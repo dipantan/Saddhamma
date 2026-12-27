@@ -64,6 +64,18 @@ export async function ensureSuttaCacheDir(cacheKey: string): Promise<string> {
   return dirUri;
 }
 
+export async function isCachedSegmentReady(
+  cacheKey: string,
+  index: number
+): Promise<boolean> {
+  try {
+    const file = new ExpoFile(getCachedSegmentUri(cacheKey, index));
+    return (await file.exists) && (file.size ?? 0) > 44; // valid WAV header > 44 bytes
+  } catch {
+    return false;
+  }
+}
+
 export async function clearAllCachedSuttaAudio(): Promise<void> {
   try {
     const root = new Directory(TTS_AUDIO_CACHE_ROOT_URI);

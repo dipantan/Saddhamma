@@ -4,9 +4,10 @@ import * as Notifications from 'expo-notifications';
 import { Alert, Platform } from 'react-native';
 import { closeDb, getDb, getSqliteDirUri, isDataReady } from '@/services/DataService';
 
+const CDN_BASE = "https://cdn.saddhamma.online";
 const R2_BASE = "https://pub-7e9ebf6b1f8d4236bb2c4e860621387d.r2.dev";
 const GITHUB_RELEASE_BASE = "https://github.com/dipantan/suttacentral-api-server/releases/latest/download";
-const RELEASE_BASES = [R2_BASE, GITHUB_RELEASE_BASE];
+const RELEASE_BASES = [CDN_BASE, R2_BASE, GITHUB_RELEASE_BASE];
 
 const CACHE_ZIP_PATH = `${Paths.cache.uri}sutta_db.zip`;
 const PENDING_ZIP_PATH = `${Paths.cache.uri}sutta_db_pending.zip`;
