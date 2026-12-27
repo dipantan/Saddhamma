@@ -84,6 +84,7 @@
 
         html {
             scroll-behavior: smooth;
+            overflow-x: hidden;
         }
 
         body {
@@ -91,7 +92,12 @@
             background-color: var(--bg);
             color: var(--text);
             line-height: 1.6;
+            overflow-x: hidden;
             -webkit-font-smoothing: antialiased;
+        }
+
+        img {
+            max-width: 100%;
         }
 
         h1, h2, h3 {
@@ -177,6 +183,49 @@
 
         .nav-cta:hover {
             background: var(--primary-hover);
+        }
+
+        .mobile-menu-btn {
+            display: none;
+            background: transparent;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            width: 38px;
+            height: 38px;
+            align-items: center;
+            justify-content: center;
+            color: var(--text);
+            cursor: pointer;
+            font-size: 18px;
+            flex-shrink: 0;
+        }
+
+        .mobile-menu {
+            display: none;
+            border-top: 1px solid var(--border);
+            background: var(--surface);
+            padding: 12px 16px 16px;
+        }
+
+        .mobile-menu.open {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .mobile-menu a {
+            text-decoration: none;
+            padding: 10px 12px;
+            border-radius: 8px;
+            font-size: 15px;
+            font-weight: 500;
+            color: var(--text);
+        }
+
+        .mobile-menu a:active,
+        .mobile-menu a:hover {
+            background: var(--surface-muted);
+            color: var(--primary);
         }
 
         .container {
@@ -672,14 +721,168 @@
         }
 
         @media (max-width: 600px) {
+            .container {
+                padding: 0 16px;
+            }
+            .nav-inner {
+                padding: 10px 16px;
+                gap: 10px;
+            }
+            .brand {
+                font-size: 17px;
+            }
+            .brand img {
+                width: 28px;
+                height: 28px;
+            }
+            .nav-links {
+                gap: 8px;
+            }
             .nav-links a:not(.nav-cta) {
                 display: none;
             }
-            .features-grid {
-                grid-template-columns: 1fr;
+            .nav-cta {
+                padding: 7px 12px !important;
+                font-size: 12.5px !important;
+            }
+            .mobile-menu-btn {
+                display: inline-flex;
             }
             .hero {
-                padding: 52px 0 40px;
+                padding: 40px 0 32px;
+            }
+            .hero-logo {
+                width: 80px;
+                height: 80px;
+                border-radius: 20px;
+                margin-bottom: 16px;
+            }
+            .pill-badge {
+                font-size: 11.5px;
+                padding: 5px 12px;
+                line-height: 1.4;
+                text-align: center;
+                margin-bottom: 14px;
+            }
+            .hero h1 {
+                font-size: 32px;
+                line-height: 1.18;
+                margin-bottom: 12px;
+            }
+            .tagline {
+                font-size: 15px;
+                margin-bottom: 24px;
+            }
+            .cta-group {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 10px;
+            }
+            .cta-group .btn {
+                width: 100%;
+                padding: 13px 18px;
+                font-size: 14.5px;
+            }
+            .hero-meta {
+                font-size: 11.5px;
+                line-height: 1.5;
+            }
+            .stats-strip {
+                margin-top: 32px;
+                padding: 16px 14px;
+                gap: 14px 10px;
+                border-radius: 14px;
+            }
+            .stat-item strong {
+                font-size: 17px;
+            }
+            .stat-item span {
+                font-size: 11.5px;
+                line-height: 1.35;
+                display: block;
+            }
+            section {
+                padding: 44px 0;
+            }
+            .section-heading {
+                margin-bottom: 26px;
+            }
+            .section-heading h2 {
+                font-size: 24px;
+                line-height: 1.25;
+            }
+            .section-heading p {
+                font-size: 14.5px;
+            }
+            .download-card {
+                padding: 22px 18px;
+                border-radius: 14px;
+                gap: 14px;
+            }
+            .platform-header {
+                flex-wrap: wrap;
+                align-items: flex-start;
+                gap: 8px;
+            }
+            .platform-title h3 {
+                font-size: 18px !important;
+            }
+            .download-list {
+                font-size: 13px;
+                gap: 7px;
+            }
+            .download-card .btn {
+                width: 100%;
+                font-size: 14px;
+                padding: 12px 16px;
+            }
+            .features-grid {
+                grid-template-columns: 1fr;
+                gap: 12px;
+            }
+            .feature-card {
+                padding: 18px;
+            }
+            .canon-card {
+                padding: 20px 18px;
+            }
+            .principles-box {
+                padding: 26px 16px;
+                margin-top: 22px;
+            }
+            .principles-box h2 {
+                font-size: 22px;
+            }
+            .principle-tag {
+                font-size: 12px;
+                padding: 6px 12px;
+            }
+            /* Smooth horizontal swipe carousel for mobile screenshots */
+            .screenshot-grid {
+                display: flex;
+                overflow-x: auto;
+                scroll-snap-type: x mandatory;
+                -webkit-overflow-scrolling: touch;
+                gap: 12px;
+                padding-bottom: 10px;
+                margin: 0 -16px;
+                padding-left: 16px;
+                padding-right: 16px;
+            }
+            .screenshot-wrapper {
+                flex: 0 0 72%;
+                max-width: 260px;
+                scroll-snap-align: center;
+            }
+            footer {
+                padding: 32px 0 36px;
+                font-size: 13px;
+            }
+            .footer-links {
+                gap: 10px 18px;
+            }
+            .footer-links a {
+                padding: 4px 2px;
             }
         }
     </style>
@@ -699,7 +902,21 @@
                 <a href="#screenshots">Screenshots</a>
                 <a href="https://github.com/dipantan/Saddhamma">GitHub</a>
                 <a href="#downloads" class="nav-cta">Get Saddhamma</a>
+                <button class="mobile-menu-btn" type="button" aria-label="Toggle menu" aria-expanded="false" onclick="toggleMobileMenu(this)">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <line x1="3" y1="6" x2="21" y2="6"/>
+                        <line x1="3" y1="12" x2="21" y2="12"/>
+                        <line x1="3" y1="18" x2="21" y2="18"/>
+                    </svg>
+                </button>
             </div>
+        </div>
+        <div id="mobileMenu" class="mobile-menu">
+            <a href="#downloads" onclick="closeMobileMenu()">Downloads</a>
+            <a href="#features" onclick="closeMobileMenu()">Features</a>
+            <a href="#canon" onclick="closeMobileMenu()">The Canon</a>
+            <a href="#screenshots" onclick="closeMobileMenu()">Screenshots</a>
+            <a href="https://github.com/dipantan/Saddhamma" onclick="closeMobileMenu()">GitHub</a>
         </div>
     </nav>
 
@@ -957,5 +1174,18 @@
             </div>
         </footer>
     </div>
+    <script>
+        function toggleMobileMenu(btn) {
+            const menu = document.getElementById('mobileMenu');
+            const isOpen = menu.classList.toggle('open');
+            btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        }
+        function closeMobileMenu() {
+            const menu = document.getElementById('mobileMenu');
+            menu.classList.remove('open');
+            const btn = document.querySelector('.mobile-menu-btn');
+            if (btn) btn.setAttribute('aria-expanded', 'false');
+        }
+    </script>
 </body>
 </html>
