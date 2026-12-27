@@ -9,21 +9,15 @@
     <style>
         :root {
             --primary: #B58105;
-            --primary-hover: #9A6D04;
-            --primary-soft: rgba(181, 129, 5, 0.10);
             --bg: #FAF9F6;
             --text: #22201D;
             --text-secondary: #5C574F;
             --card: #FFFFFF;
             --border: #E8E3D8;
-            --kofi: #13C3FF;
-            --kofi-hover: #00AEEF;
         }
         @media (prefers-color-scheme: dark) {
             :root {
                 --primary: #E5B13A;
-                --primary-hover: #F0C254;
-                --primary-soft: rgba(229, 177, 58, 0.12);
                 --bg: #111110;
                 --text: #ECE9E2;
                 --text-secondary: #ABA59B;
@@ -43,11 +37,12 @@
         .container {
             max-width: 560px;
             margin: 0 auto;
-            background: var(--card);
-            padding: 32px 24px;
-            border-radius: 20px;
-            border: 1px solid var(--border);
+            background: transparent;
+            padding: 20px 16px 32px;
             text-align: center;
+        }
+        .header-pad {
+            padding: 0;
         }
         .back-link {
             display: inline-block;
@@ -72,17 +67,17 @@
             font-size: 14.5px;
         }
         .widget-wrapper {
-            border-radius: 12px;
-            overflow: hidden;
-            margin-top: 8px;
             width: 100%;
+            overflow: hidden;
+            background: transparent;
         }
         iframe {
             border: none;
             width: 100%;
-            height: 700px;
+            height: 712px;
             background: transparent;
             display: block;
+            transform-origin: top left;
         }
         .direct-link {
             display: inline-block;
@@ -94,80 +89,75 @@
         .direct-link:hover {
             color: var(--primary);
         }
-        /* Clean mobile fallback card (Ko-fi iframe clips below ~440px) */
-        .mobile-kofi-card {
-            display: none;
-            margin-top: 8px;
-            padding: 24px 18px;
-            border-radius: 14px;
-            background: var(--primary-soft);
-            border: 1px solid var(--border);
-        }
-        .mobile-kofi-card img {
-            width: 68px;
-            height: 68px;
-            border-radius: 16px;
-            margin-bottom: 14px;
-        }
-        .mobile-kofi-card p {
-            font-size: 14px;
-            color: var(--text-secondary);
-            margin-bottom: 18px;
-        }
-        .kofi-btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            width: 100%;
-            padding: 14px 20px;
-            border-radius: 12px;
-            background: var(--kofi);
-            color: #08202B;
-            font-weight: 700;
-            font-size: 15px;
-            text-decoration: none;
-        }
-        .kofi-btn:hover {
-            background: var(--kofi-hover);
-        }
-        .mobile-note {
-            margin-top: 12px !important;
-            margin-bottom: 0 !important;
-            font-size: 12px !important;
-        }
-        @media (max-width: 520px) {
-            body { padding: 16px 12px 36px; }
-            .container { padding: 22px 16px; border-radius: 16px; }
-            h1 { font-size: 24px; }
-            .lead { font-size: 14px; }
-            .widget-wrapper { display: none; }
-            .direct-link { display: none; }
-            .mobile-kofi-card { display: block; }
+        @media (max-width: 540px) {
+            body {
+                padding: 0;
+                background: var(--card);
+            }
+            .container {
+                max-width: 100%;
+                padding: 18px 0 28px;
+                border-radius: 0;
+                border: none;
+            }
+            .header-pad {
+                padding: 0 16px;
+            }
+            .back-link {
+                margin-bottom: 12px;
+            }
+            h1 {
+                font-size: 24px;
+                margin-bottom: 6px;
+            }
+            .lead {
+                font-size: 13.5px;
+                margin-bottom: 14px;
+            }
+            .widget-wrapper {
+                border-radius: 0;
+            }
         }
     </style>
 </head>
 <body>
     <div class="container">
-        <a href="index.html" class="back-link">&larr; Back to Home</a>
-        <h1>Support Saddhamma</h1>
-        <p class="lead">If you find this Dhamma app valuable for your study and practice, consider supporting its development and maintenance.</p>
+        <div class="header-pad">
+            <a href="index.html" class="back-link">&larr; Back to Home</a>
+            <h1>Support Saddhamma</h1>
+            <p class="lead">If you find this Dhamma app valuable for your study and practice, consider supporting its development and maintenance.</p>
+        </div>
 
-        <!-- Desktop: embedded Ko-fi widget -->
-        <div class="widget-wrapper">
+        <div id="widgetWrapper" class="widget-wrapper">
             <iframe id="kofiframe" src="https://ko-fi.com/dipantan/?hidefeed=true&widget=true&embed=true&preview=true" title="Support Saddhamma on Ko-fi"></iframe>
         </div>
         <a class="direct-link" href="https://ko-fi.com/dipantan" target="_blank" rel="noopener">Open directly on Ko-fi &nearr;</a>
-
-        <!-- Mobile: crisp unclipped support card -->
-        <div class="mobile-kofi-card">
-            <img src="assets/icon.png" alt="Saddhamma">
-            <p>Saddhamma is free, open source, and ad-free. Contributions help cover hosting, CDN, and ongoing development for Windows and Android.</p>
-            <a class="kofi-btn" href="https://ko-fi.com/dipantan" target="_blank" rel="noopener">
-                Support on Ko-fi &nearr;
-            </a>
-            <p class="mobile-note">Opens ko-fi.com/dipantan cleanly in your browser.</p>
-        </div>
     </div>
+
+    <script>
+        // Ko-fi's embed has an internal ~420px min width; scale it cleanly to fit narrow phones with zero clipping
+        const KOFI_MIN_WIDTH = 420;
+        const KOFI_HEIGHT = 712;
+        function fitKofiWidget() {
+            const wrapper = document.getElementById('widgetWrapper');
+            const iframe = document.getElementById('kofiframe');
+            const availableWidth = wrapper.clientWidth;
+            if (availableWidth > 0 && availableWidth < KOFI_MIN_WIDTH) {
+                const scale = availableWidth / KOFI_MIN_WIDTH;
+                iframe.style.width = KOFI_MIN_WIDTH + 'px';
+                iframe.style.height = KOFI_HEIGHT + 'px';
+                iframe.style.transform = 'scale(' + scale + ')';
+                wrapper.style.height = Math.ceil(KOFI_HEIGHT * scale) + 'px';
+            } else {
+                iframe.style.width = '100%';
+                iframe.style.height = KOFI_HEIGHT + 'px';
+                iframe.style.transform = 'none';
+                wrapper.style.height = KOFI_HEIGHT + 'px';
+            }
+        }
+        window.addEventListener('resize', fitKofiWidget);
+        window.addEventListener('load', fitKofiWidget);
+        fitKofiWidget();
+    </script>
 </body>
 </html>
