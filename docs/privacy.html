@@ -4,16 +4,25 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Privacy Policy - Saddhamma</title>
+    <link rel="icon" type="image/png" href="assets/icon.png">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Serif:wght@700&display=swap" rel="stylesheet">
     <style>
-        :root { --primary: #B58105; --bg: #FAFAFA; --text: #2D2D2D; --text-secondary: #666666; --card: #FFFFFF; --border: #EEEEEE; }
-        @media (prefers-color-scheme: dark) { :root { --bg: #121212; --text: #E0E0E0; --text-secondary: #AAAAAA; --card: #1E1E1E; --border: #333333; } }
-        body { font-family: 'Inter', sans-serif; background-color: var(--bg); color: var(--text); line-height: 1.6; padding: 40px 20px; }
+        :root { --primary: #B58105; --bg: #FAF9F6; --text: #22201D; --text-secondary: #5C574F; --card: #FFFFFF; --border: #E8E3D8; }
+        @media (prefers-color-scheme: dark) { :root { --primary: #E5B13A; --bg: #111110; --text: #ECE9E2; --text-secondary: #ABA59B; --card: #1A1917; --border: #2C2925; } }
+        * { box-sizing: border-box; }
+        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background-color: var(--bg); color: var(--text); line-height: 1.6; padding: 36px 20px; margin: 0; overflow-x: hidden; }
         .container { max-width: 800px; margin: 0 auto; background: var(--card); padding: 40px; border-radius: 20px; border: 1px solid var(--border); }
-        h1 { font-family: 'Noto Serif', serif; color: var(--primary); margin-bottom: 24px; }
-        h2 { font-family: 'Noto Serif', serif; margin: 32px 0 16px; font-size: 22px; }
-        p { margin-bottom: 16px; color: var(--text-secondary); }
-        .back-link { display: inline-block; margin-bottom: 24px; color: var(--primary); text-decoration: none; font-weight: 600; }
+        h1 { font-family: 'Noto Serif', serif; color: var(--primary); margin: 0 0 16px; font-size: 32px; line-height: 1.25; }
+        h2 { font-family: 'Noto Serif', serif; margin: 28px 0 12px; font-size: 21px; line-height: 1.3; }
+        p { margin: 0 0 16px; color: var(--text-secondary); overflow-wrap: break-word; }
+        .back-link { display: inline-block; margin-bottom: 20px; color: var(--primary); text-decoration: none; font-weight: 600; font-size: 14px; }
+        @media (max-width: 600px) {
+            body { padding: 16px 12px 36px; }
+            .container { padding: 24px 18px; border-radius: 14px; }
+            h1 { font-size: 26px; }
+            h2 { font-size: 19px; margin: 22px 0 10px; }
+            p { font-size: 14.5px; }
+        }
     </style>
 </head>
 <body>
@@ -29,7 +38,7 @@
         <p>All data, including your bookmarks and reading settings, is stored locally on your device and never transmitted to any external servers.</p>
         
         <h2>Data Syncing</h2>
-        <p>The app connects to GitHub's servers solely to download and update the Sutta database. No personal data is shared during this process.</p>
+        <p>The app connects to our CDN (Cloudflare R2) and GitHub servers solely to download and update the Sutta database. No personal data is shared during this process.</p>
         
         <h2>Changes to This Privacy Policy</h2>
         <p>We may update our Privacy Policy from time to time. Thus, you are advised to review this page periodically for any changes.</p>
