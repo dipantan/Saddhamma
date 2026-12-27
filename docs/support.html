@@ -3,25 +3,33 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Support Saddhamma - Ko-fi</title>
+    <title>Support Saddhamma</title>
     <link rel="icon" type="image/png" href="assets/icon.png">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif:wght@700&display=swap" rel="stylesheet">
     <style>
         :root {
             --primary: #B58105;
+            --primary-soft: rgba(181, 129, 5, 0.10);
+            --primary-border: rgba(181, 129, 5, 0.30);
             --bg: #FAF9F6;
             --text: #22201D;
             --text-secondary: #5C574F;
+            --text-tertiary: #7D766B;
             --card: #FFFFFF;
+            --surface-muted: #F3F0E8;
             --border: #E8E3D8;
         }
         @media (prefers-color-scheme: dark) {
             :root {
                 --primary: #E5B13A;
+                --primary-soft: rgba(229, 177, 58, 0.12);
+                --primary-border: rgba(229, 177, 58, 0.32);
                 --bg: #111110;
                 --text: #ECE9E2;
                 --text-secondary: #ABA59B;
+                --text-tertiary: #847E75;
                 --card: #1A1917;
+                --surface-muted: #23211E;
                 --border: #2C2925;
             }
         }
@@ -31,22 +39,20 @@
             background-color: var(--bg);
             color: var(--text);
             line-height: 1.6;
-            padding: 36px 20px 48px;
+            padding: 28px 16px 48px;
             overflow-x: hidden;
         }
         .container {
             max-width: 560px;
             margin: 0 auto;
-            background: transparent;
-            padding: 20px 16px 32px;
             text-align: center;
         }
         .header-pad {
-            padding: 0;
+            padding: 0 4px;
         }
         .back-link {
             display: inline-block;
-            margin-bottom: 18px;
+            margin-bottom: 16px;
             color: var(--primary);
             text-decoration: none;
             font-weight: 600;
@@ -57,15 +63,97 @@
         h1 {
             font-family: 'Noto Serif', serif;
             color: var(--primary);
-            margin-bottom: 10px;
+            margin-bottom: 8px;
             font-size: 28px;
             line-height: 1.25;
         }
         .lead {
-            margin-bottom: 20px;
+            margin-bottom: 22px;
             color: var(--text-secondary);
             font-size: 14.5px;
         }
+
+        /* Region Switcher Tabs */
+        .tab-bar {
+            display: inline-flex;
+            gap: 4px;
+            padding: 4px;
+            background: var(--surface-muted);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            margin-bottom: 22px;
+            width: 100%;
+            max-width: 420px;
+        }
+        .tab-btn {
+            flex: 1;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            font-family: inherit;
+            font-size: 13.5px;
+            font-weight: 600;
+            padding: 10px 12px;
+            border-radius: 9px;
+            cursor: pointer;
+            transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .tab-btn.active {
+            background: var(--card);
+            color: var(--text);
+            box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
+        }
+
+        .tab-panel {
+            display: none;
+        }
+        .tab-panel.active {
+            display: block;
+        }
+
+        /* India (Razorpay) Panel */
+        .razorpay-panel {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 28px 22px;
+            max-width: 440px;
+            margin: 0 auto;
+        }
+        .razorpay-badge {
+            display: inline-block;
+            font-size: 11.5px;
+            font-weight: 600;
+            padding: 4px 11px;
+            border-radius: 999px;
+            background: var(--primary-soft);
+            border: 1px solid var(--primary-border);
+            color: var(--primary);
+            margin-bottom: 12px;
+        }
+        .razorpay-panel h2 {
+            font-family: 'Noto Serif', serif;
+            font-size: 20px;
+            margin-bottom: 6px;
+        }
+        .methods {
+            font-size: 13.5px;
+            color: var(--text-secondary);
+            margin-bottom: 20px;
+        }
+        .rzp-form-wrap {
+            display: flex;
+            justify-content: center;
+            min-height: 44px;
+            margin-bottom: 14px;
+        }
+        .disclaimer {
+            font-size: 12px;
+            color: var(--text-tertiary);
+            line-height: 1.5;
+        }
+
+        /* International (Ko-fi) Panel — zero extra borders */
         .widget-wrapper {
             width: 100%;
             overflow: hidden;
@@ -81,7 +169,7 @@
         }
         .direct-link {
             display: inline-block;
-            margin-top: 14px;
+            margin-top: 12px;
             font-size: 13px;
             color: var(--text-secondary);
             text-decoration: none;
@@ -89,34 +177,16 @@
         .direct-link:hover {
             color: var(--primary);
         }
+
         @media (max-width: 540px) {
-            body {
-                padding: 0;
-                background: var(--card);
-            }
-            .container {
-                max-width: 100%;
-                padding: 18px 0 28px;
-                border-radius: 0;
-                border: none;
-            }
-            .header-pad {
-                padding: 0 16px;
-            }
-            .back-link {
-                margin-bottom: 12px;
-            }
-            h1 {
-                font-size: 24px;
-                margin-bottom: 6px;
-            }
-            .lead {
-                font-size: 13.5px;
-                margin-bottom: 14px;
-            }
-            .widget-wrapper {
-                border-radius: 0;
-            }
+            body { padding: 16px 0 36px; }
+            .container { max-width: 100%; }
+            .header-pad { padding: 0 16px; }
+            .tab-wrap { padding: 0 16px; }
+            .india-wrap { padding: 0 16px; }
+            h1 { font-size: 24px; }
+            .lead { font-size: 13.5px; margin-bottom: 16px; }
+            .razorpay-panel { padding: 24px 18px; }
         }
     </style>
 </head>
@@ -125,22 +195,46 @@
         <div class="header-pad">
             <a href="index.html" class="back-link">&larr; Back to Home</a>
             <h1>Support Saddhamma</h1>
-            <p class="lead">If you find this Dhamma app valuable for your study and practice, consider supporting its development and maintenance.</p>
+            <p class="lead">Voluntary support helps keep Saddhamma free, ad-free, and open source for Windows and Android.</p>
         </div>
 
-        <div id="widgetWrapper" class="widget-wrapper">
-            <iframe id="kofiframe" src="https://ko-fi.com/dipantan/?hidefeed=true&widget=true&embed=true&preview=true" title="Support Saddhamma on Ko-fi"></iframe>
+        <div class="tab-wrap">
+            <div class="tab-bar" role="tablist" aria-label="Choose payment region">
+                <button id="tab-india" class="tab-btn" type="button" role="tab" onclick="switchTab('india')">India &bull; UPI</button>
+                <button id="tab-intl" class="tab-btn" type="button" role="tab" onclick="switchTab('intl')">International &bull; Ko-fi</button>
+            </div>
         </div>
-        <a class="direct-link" href="https://ko-fi.com/dipantan" target="_blank" rel="noopener">Open directly on Ko-fi &nearr;</a>
+
+        <!-- India: Razorpay Payment Button -->
+        <div id="panel-india" class="tab-panel india-wrap" role="tabpanel">
+            <div class="razorpay-panel">
+                <span class="razorpay-badge">INR &bull; UPI Enabled</span>
+                <h2>Support from India</h2>
+                <p class="methods">UPI &middot; PhonePe &middot; Google Pay &middot; Cards &middot; Netbanking</p>
+                <div class="rzp-form-wrap">
+                    <form><script src="https://checkout.razorpay.com/v1/payment-button.js" data-payment_button_id="pl_UH3OAsm98rGCUj" async></script></form>
+                </div>
+                <p class="disclaimer">Voluntary contribution toward app development, hosting, and CDN. Not a tax-deductible (80G) donation.</p>
+            </div>
+        </div>
+
+        <!-- International: Embedded Ko-fi Widget -->
+        <div id="panel-intl" class="tab-panel" role="tabpanel">
+            <div id="widgetWrapper" class="widget-wrapper">
+                <iframe id="kofiframe" src="https://ko-fi.com/dipantan/?hidefeed=true&widget=true&embed=true&preview=true" title="Support Saddhamma on Ko-fi"></iframe>
+            </div>
+            <a class="direct-link" href="https://ko-fi.com/dipantan" target="_blank" rel="noopener">Open directly on Ko-fi &nearr;</a>
+        </div>
     </div>
 
     <script>
-        // Ko-fi's embed has an internal ~420px min width; scale it cleanly to fit narrow phones with zero clipping
         const KOFI_MIN_WIDTH = 420;
         const KOFI_HEIGHT = 712;
+
         function fitKofiWidget() {
             const wrapper = document.getElementById('widgetWrapper');
             const iframe = document.getElementById('kofiframe');
+            if (!wrapper || !iframe) return;
             const availableWidth = wrapper.clientWidth;
             if (availableWidth > 0 && availableWidth < KOFI_MIN_WIDTH) {
                 const scale = availableWidth / KOFI_MIN_WIDTH;
@@ -155,9 +249,39 @@
                 wrapper.style.height = KOFI_HEIGHT + 'px';
             }
         }
+
+        function switchTab(region) {
+            const isIndia = region === 'india';
+            document.getElementById('tab-india').classList.toggle('active', isIndia);
+            document.getElementById('tab-intl').classList.toggle('active', !isIndia);
+            document.getElementById('panel-india').classList.toggle('active', isIndia);
+            document.getElementById('panel-intl').classList.toggle('active', !isIndia);
+            document.getElementById('tab-india').setAttribute('aria-selected', isIndia ? 'true' : 'false');
+            document.getElementById('tab-intl').setAttribute('aria-selected', !isIndia ? 'true' : 'false');
+            if (!isIndia) {
+                requestAnimationFrame(fitKofiWidget);
+            }
+        }
+
+        // Default to India for Indian timezone/hash, International otherwise
+        (function initTab() {
+            const hash = (window.location.hash || '').toLowerCase();
+            if (hash === '#india') {
+                switchTab('india');
+                return;
+            }
+            if (hash === '#international' || hash === '#intl' || hash === '#kofi') {
+                switchTab('intl');
+                return;
+            }
+            let tz = '';
+            try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+            const isIndiaTz = tz === 'Asia/Kolkata' || tz === 'Asia/Calcutta';
+            switchTab(isIndiaTz ? 'india' : 'intl');
+        })();
+
         window.addEventListener('resize', fitKofiWidget);
         window.addEventListener('load', fitKofiWidget);
-        fitKofiWidget();
     </script>
 </body>
 </html>
